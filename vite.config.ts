@@ -1,7 +1,8 @@
 import inertia from '@inertiajs/vite';
 import { wayfinder } from '@laravel/vite-plugin-wayfinder';
+import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
-import react from '@vitejs/plugin-react';
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { defineConfig } from 'vite';
 
@@ -46,11 +47,10 @@ export default defineConfig(({ command }) => ({
                 entry: 'resources/js/ssr.tsx',
             },
         }),
-        react({
-            babel: {
-                plugins: ['babel-plugin-react-compiler'],
-            },
-        }),
+        react(),
+        // plugin-react 6 dropped its `babel` option. React Compiler runs through
+        // the separate Babel plugin instead of the experimental Rust compiler.
+        babel({ presets: [reactCompilerPreset()] }),
         tailwindcss(),
         wayfinder({
             formVariants: true,

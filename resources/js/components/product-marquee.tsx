@@ -4,6 +4,7 @@ import { Observer } from 'gsap/Observer';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
+import { buttonVariants } from '@/components/ui/button';
 import { horizontalLoop } from '@/lib/horizontal-loop';
 import { LINK_PREFETCH } from '@/lib/prefetch';
 import { cn } from '@/lib/utils';
@@ -388,7 +389,13 @@ export function ProductMarquee({
                                     <span className="text-lg font-semibold whitespace-nowrap text-card-foreground md:text-2xl">
                                         {product.title}
                                     </span>
-                                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground transition-colors duration-200 group-hover:bg-accent-hover">
+                                    <span
+                                        aria-hidden
+                                        className={cn(
+                                            buttonVariants({ size: 'icon' }),
+                                            'pointer-events-none shrink-0 rounded-full duration-200 group-hover:brightness-90',
+                                        )}
+                                    >
                                         <ArrowLeft
                                             data-marquee-arrow
                                             className="size-4"

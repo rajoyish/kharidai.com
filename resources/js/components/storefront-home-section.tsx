@@ -3,11 +3,13 @@ import type { InertiaLinkProps } from '@inertiajs/react';
 import { ArrowRight, Cpu, Package, Wrench } from 'lucide-react';
 import type { ComponentType } from 'react';
 
+import { buttonVariants } from '@/components/ui/button';
 import { LINK_PREFETCH } from '@/lib/prefetch';
 import {
     collectAllProducts,
     collectCategoryProducts,
 } from '@/lib/storefront-products';
+import { cn } from '@/lib/utils';
 import { show as showCategory } from '@/routes/categories';
 import type {
     StorefrontCategory,
@@ -82,7 +84,10 @@ export function StorefrontHomeSection({
                 <Link
                     href={href}
                     prefetch={LINK_PREFETCH}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground transition-colors duration-200 hover:bg-accent-hover"
+                    className={cn(
+                        buttonVariants(),
+                        'h-auto rounded-full px-5 py-2.5 font-semibold duration-200',
+                    )}
                 >
                     View all
                     <ArrowRight className="h-4 w-4" />

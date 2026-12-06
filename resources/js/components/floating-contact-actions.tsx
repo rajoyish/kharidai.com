@@ -55,7 +55,7 @@ export function FloatingContactActions() {
             <Button
                 asChild
                 size="icon"
-                className="size-12 rounded-full border border-white/20 bg-[#25D366] text-white shadow-lg shadow-black/20 transition-transform hover:scale-105 hover:bg-[#20bd5a]"
+                className="size-12 rounded-full border border-white/20 bg-[#25D366] bg-none text-white shadow-lg shadow-black/20 transition-transform hover:scale-105 hover:bg-[#20bd5a]"
             >
                 <a
                     href={whatsappHref}
@@ -71,7 +71,7 @@ export function FloatingContactActions() {
             <Button
                 asChild
                 size="icon"
-                className="size-12 rounded-full border border-white/20 bg-[#0084FF] text-white shadow-lg shadow-black/20 transition-transform hover:scale-105 hover:bg-[#0072db]"
+                className="size-12 rounded-full border border-white/20 bg-[#0084FF] bg-none text-white shadow-lg shadow-black/20 transition-transform hover:scale-105 hover:bg-[#0072db]"
             >
                 <a
                     href={messengerHref}
