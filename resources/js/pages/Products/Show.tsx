@@ -8,7 +8,7 @@ import {
     Weight,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { add as addToCart } from '@/actions/App/Http/Controllers/CartController';
@@ -22,6 +22,15 @@ import { ProductDescription } from '@/components/product-description';
 import { SeoHead } from '@/components/seo-head';
 import { ServiceBriefForm } from '@/components/service-brief-form';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ValidityBadge } from '@/components/validity-badge';
@@ -223,6 +232,11 @@ export default function Show({
     const [selectedVariant, setSelectedVariant] = useState<Variant | null>(
         variants.length > 0 ? variants[0] : null,
     );
+    const [membersDialogOpen, setMembersDialogOpen] = useState(false);
+    const [membersDialogVariant, setMembersDialogVariant] =
+        useState<Variant | null>(null);
+    const membersDialogTrigger = useRef<HTMLButtonElement>(null);
+    const membersDialogTitle = useRef<HTMLHeadingElement>(null);
 
     // Pre-select an option only when there is exactly one, so a real choice
     // (multiple colors/sizes) is always made deliberately by the shopper.
@@ -239,6 +253,36 @@ export default function Show({
     // A variant without its own members-only details shows the product's.
     const membersDetails =
         selectedVariant?.hidden_description || product.hidden_description;
+    const canReadMembersDetails = Boolean(auth.user && membersDetails);
+
+    const canReadVariantDetails = (variant: Variant) =>
+        Boolean(
+            auth.user &&
+            (variant.hidden_description || product.hidden_description),
+        );
+    const canReadAnyMembersDetails = Boolean(
+        auth.user &&
+        (product.hidden_description ||
+            variants.some((variant) => variant.hidden_description)),
+    );
+
+    // The dialog shows the variant whose "View terms" was pressed, or the
+    // selected one when opened from "Read before you buy".
+    const dialogVariant = membersDialogVariant ?? selectedVariant;
+    const dialogMembersDetails =
+        dialogVariant?.hidden_description || product.hidden_description;
+    const dialogSubtitle = dialogVariant?.hidden_description
+        ? dialogVariant.name
+        : product.title;
+
+    const openMembersDialog = (
+        trigger: HTMLButtonElement,
+        variant: Variant | null = null,
+    ) => {
+        membersDialogTrigger.current = trigger;
+        setMembersDialogVariant(variant);
+        setMembersDialogOpen(true);
+    };
 
     const variantColors = selectedVariant?.colors ?? [];
     const variantSizes = selectedVariant?.sizes ?? [];
@@ -459,34 +503,56 @@ export default function Show({
                                     className="grid gap-4"
                                 >
                                     {variants.map((variant) => (
-                                        <Label
+                                        <div
                                             key={variant.id}
-                                            htmlFor={`variant-${variant.id}`}
-                                            className="group/variant flex cursor-pointer flex-col rounded-md border-2 border-muted bg-popover p-4 hover:bg-accent-surface hover:text-foreground [&:has([data-state=checked])]:border-primary"
+                                            className="group/variant flex flex-col rounded-md border-2 border-muted bg-popover hover:bg-accent-surface hover:text-foreground [&:has([data-state=checked])]:border-primary"
                                         >
-                                            <div className="flex w-full items-center justify-between gap-3">
-                                                <span className="text-base font-semibold">
-                                                    {variant.name}
-                                                </span>
-                                                <div className="flex shrink-0 items-center gap-3">
-                                                    <ValidityBadge
-                                                        months={
-                                                            variant.validity_months
-                                                        }
-                                                        className="group-has-[[data-state=checked]]/variant:border-primary/30 group-has-[[data-state=checked]]/variant:bg-primary-surface group-has-[[data-state=checked]]/variant:text-primary-text"
-                                                    />
-                                                    <RadioGroupItem
-                                                        value={variant.id.toString()}
-                                                        id={`variant-${variant.id}`}
-                                                    />
+                                            <Label
+                                                htmlFor={`variant-${variant.id}`}
+                                                className="flex cursor-pointer flex-col p-4"
+                                            >
+                                                <div className="flex w-full items-center justify-between gap-3">
+                                                    <span className="text-base font-semibold">
+                                                        {variant.name}
+                                                    </span>
+                                                    <div className="flex shrink-0 items-center gap-3">
+                                                        <ValidityBadge
+                                                            months={
+                                                                variant.validity_months
+                                                            }
+                                                            className="group-has-[[data-state=checked]]/variant:border-primary/30 group-has-[[data-state=checked]]/variant:bg-primary-surface group-has-[[data-state=checked]]/variant:text-primary-text"
+                                                        />
+                                                        <RadioGroupItem
+                                                            value={variant.id.toString()}
+                                                            id={`variant-${variant.id}`}
+                                                        />
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            {variant.details && (
-                                                <span className="mt-1 text-sm font-normal text-muted-foreground">
-                                                    {variant.details}
-                                                </span>
+                                                {variant.details && (
+                                                    <span className="mt-1 text-sm font-normal text-muted-foreground">
+                                                        {variant.details}
+                                                    </span>
+                                                )}
+                                            </Label>
+                                            {canReadVariantDetails(variant) && (
+                                                <Button
+                                                    type="button"
+                                                    variant="link"
+                                                    className="-mt-2 min-h-11 w-fit px-4 text-primary-text"
+                                                    aria-haspopup="dialog"
+                                                    aria-label={`View terms for ${variant.name}`}
+                                                    onClick={(event) =>
+                                                        openMembersDialog(
+                                                            event.currentTarget,
+                                                            variant,
+                                                        )
+                                                    }
+                                                >
+                                                    <KeyRound aria-hidden />
+                                                    View terms
+                                                </Button>
                                             )}
-                                        </Label>
+                                        </div>
                                     ))}
                                 </RadioGroup>
                             </div>
@@ -536,6 +602,20 @@ export default function Show({
 
                         {/* Add to Cart Actions */}
                         <div className="mt-2 flex flex-col gap-4">
+                            {canReadMembersDetails && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="min-h-11 w-fit text-primary-text"
+                                    aria-haspopup="dialog"
+                                    onClick={(event) =>
+                                        openMembersDialog(event.currentTarget)
+                                    }
+                                >
+                                    <KeyRound aria-hidden />
+                                    Read before you buy
+                                </Button>
+                            )}
                             <Button
                                 size="lg"
                                 className="h-14 w-fit text-lg"
@@ -668,6 +748,56 @@ export default function Show({
                     </div>
                 </div>
             </main>
+            {canReadAnyMembersDetails && (
+                <Dialog
+                    open={membersDialogOpen}
+                    onOpenChange={setMembersDialogOpen}
+                >
+                    <DialogContent
+                        className="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0"
+                        onOpenAutoFocus={(event) => {
+                            event.preventDefault();
+                            membersDialogTitle.current?.focus();
+                        }}
+                        onCloseAutoFocus={(event) => {
+                            event.preventDefault();
+                            membersDialogTrigger.current?.focus({
+                                preventScroll: true,
+                            });
+                        }}
+                    >
+                        <DialogHeader className="border-b bg-primary-surface px-5 py-4 pr-12 text-left sm:px-6 sm:pr-12">
+                            <DialogTitle
+                                ref={membersDialogTitle}
+                                tabIndex={-1}
+                                className="flex items-center gap-2 leading-snug"
+                            >
+                                <KeyRound
+                                    aria-hidden
+                                    className="size-4 text-primary-text"
+                                />
+                                Members only
+                            </DialogTitle>
+                            <DialogDescription>
+                                {dialogSubtitle}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="min-w-0 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+                            <ProductDescription
+                                description={dialogMembersDetails}
+                                className="mb-0 break-words [--prose-marker:var(--primary-text)] prose-headings:text-foreground [&>div>*:first-child]:mt-0 [&>div>*:last-child]:mb-0"
+                            />
+                        </div>
+                        <DialogFooter className="border-t px-5 py-3 sm:px-6">
+                            <DialogClose asChild>
+                                <Button type="button" className="min-h-11">
+                                    Done
+                                </Button>
+                            </DialogClose>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            )}
         </>
     );
 }

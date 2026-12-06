@@ -14,7 +14,8 @@ use Illuminate\Database\Seeder;
  *
  * Seeds the admin that `_test/login-as-admin` logs in as, two products with
  * stable titles the delete-flow spec drives (one it deletes, one it asserts is
- * left alone), a digital order whose number the copy-to-clipboard spec reads
+ * left alone), a product with members-only terms on the product and on one of
+ * its two variants for the member-terms spec, a digital order whose number the copy-to-clipboard spec reads
  * back off the clipboard, and a completed physical order the payment-breakdown
  * spec compares the digital one against.
  */
@@ -25,6 +26,8 @@ class PlaywrightSeeder extends Seeder
     public const PRODUCT_TO_DELETE = 'Playwright Delete Me';
 
     public const PRODUCT_TO_KEEP = 'Playwright Keep Me';
+
+    public const PRODUCT_WITH_MEMBER_TERMS = 'Playwright Member Terms';
 
     public const ORDER_NUMBER = 'ORD-PLAYWRIGHT';
 
@@ -40,6 +43,21 @@ class PlaywrightSeeder extends Seeder
 
         Product::factory()->create(['title' => self::PRODUCT_TO_DELETE]);
         Product::factory()->create(['title' => self::PRODUCT_TO_KEEP]);
+
+        $productWithMemberTerms = Product::factory()->create([
+            'title' => self::PRODUCT_WITH_MEMBER_TERMS,
+            'description' => str_repeat("Details about the product.\n\n", 30),
+            'hidden_description' => 'Standard product warranty',
+        ]);
+
+        ProductVariant::factory()->for($productWithMemberTerms)->create([
+            'name' => 'Annual Plan',
+            'hidden_description' => 'Annual plan warranty',
+        ]);
+
+        ProductVariant::factory()->for($productWithMemberTerms)->create([
+            'name' => 'Monthly Plan',
+        ]);
 
         $order = Order::factory()->create([
             'order_number' => self::ORDER_NUMBER,

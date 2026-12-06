@@ -88,6 +88,10 @@
     --color-accent-strong: var(--accent-strong);
     --color-accent-surface: var(--accent-surface);
 
+    --color-brand-blend-from: var(--brand-blend-from);
+    --color-brand-blend-to: var(--brand-blend-to);
+    --color-brand-blend-foreground: var(--brand-blend-foreground);
+
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
 
@@ -175,6 +179,14 @@
     --accent-hover: oklch(0.7 0.1722 129.72);
     --accent-strong: oklch(0.52 0.1722 129.72);
     --accent-surface: oklch(0.962 0.035 129.72);
+
+    /* The primary action fill runs the logo's blue (bottom left) into its
+       green (top right), both untouched, under white type by brand choice.
+       Measured in oklab, white holds 4.84:1 at the blue corner, 3.04:1 at the
+       centre where labels sit, and 2.04:1 at the green corner. */
+    --brand-blend-from: var(--primary);
+    --brand-blend-to: var(--accent);
+    --brand-blend-foreground: #ffffff;
 
     --destructive: oklch(0.55 0.207 27.2);
     --destructive-foreground: #ffffff;

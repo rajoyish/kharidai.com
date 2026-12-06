@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 const PRODUCT_TO_DELETE = 'Playwright Delete Me';
 const PRODUCT_TO_KEEP = 'Playwright Keep Me';
@@ -12,6 +13,17 @@ const PRODUCT_TO_KEEP = 'Playwright Keep Me';
  * These run in declaration order against a shared database — the cancel case
  * relies on the product still existing.
  */
+// Delete sits in each row's "More actions" menu. Opened by its full name,
+// because a bare "Delete" also matches that menu's trigger through the product
+// title, "Playwright Delete Me".
+const chooseDelete = async (page: Page, productTitle: string) => {
+    await page
+        .getByRole('row', { name: productTitle })
+        .getByRole('button', { name: `More actions for ${productTitle}` })
+        .click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+};
+
 test.describe('Admin product delete confirmation', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/admin/products');
@@ -23,7 +35,7 @@ test.describe('Admin product delete confirmation', () => {
         const row = page.getByRole('row', { name: PRODUCT_TO_DELETE });
         await expect(row).toBeVisible();
 
-        await row.getByRole('button', { name: 'Delete' }).click();
+        await chooseDelete(page, PRODUCT_TO_DELETE);
 
         const dialog = page.getByRole('alertdialog');
         await expect(dialog).toBeVisible();
@@ -42,11 +54,10 @@ test.describe('Admin product delete confirmation', () => {
         ).toBeVisible();
     });
 
-    test('confirming the dialog deletes only that product', async ({ page }) => {
-        await page
-            .getByRole('row', { name: PRODUCT_TO_DELETE })
-            .getByRole('button', { name: 'Delete' })
-            .click();
+    test('confirming the dialog deletes only that product', async ({
+        page,
+    }) => {
+        await chooseDelete(page, PRODUCT_TO_DELETE);
 
         const dialog = page.getByRole('alertdialog');
         await expect(dialog).toBeVisible();

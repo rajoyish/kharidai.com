@@ -187,11 +187,7 @@ export default function AssignService({
                                         Cancel
                                     </Link>
                                 </Button>
-                                <Button
-                                    type="submit"
-                                    disabled={processing}
-                                    className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary/50"
-                                >
+                                <Button type="submit" disabled={processing}>
                                     {submitLabel}
                                 </Button>
                             </div>
@@ -505,7 +501,6 @@ export default function AssignService({
                                         <Button
                                             type="submit"
                                             disabled={processing}
-                                            className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary/50"
                                         >
                                             {submitLabel}
                                         </Button>

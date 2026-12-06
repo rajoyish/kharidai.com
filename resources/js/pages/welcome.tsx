@@ -7,6 +7,7 @@ import { ProductMarquee } from '@/components/product-marquee';
 import { SeoHead } from '@/components/seo-head';
 import { StorefrontHomeSection } from '@/components/storefront-home-section';
 import { StorefrontSearch } from '@/components/storefront-search';
+import { Button } from '@/components/ui/button';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
 import { collectAllProducts, dedupeProducts } from '@/lib/storefront-products';
 import { home } from '@/routes';
@@ -101,12 +102,12 @@ export default function Welcome({
                             </p>
 
                             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-                                <button
+                                <Button
                                     onClick={scrollToShop}
-                                    className="cursor-pointer rounded-full bg-accent px-8 py-3.5 text-sm font-semibold text-accent-foreground shadow-md transition-[transform,background-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:bg-accent-hover hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="h-auto rounded-full px-8 py-3.5 font-semibold shadow-md duration-200 hover:-translate-y-0.5 hover:shadow-lg"
                                 >
                                     Start Here
-                                </button>
+                                </Button>
                             </div>
                         </div>
 
