@@ -10,8 +10,14 @@ const COMPLETED_ORDER_NUMBER = 'ORD-PLAYWRIGHT-DONE';
  * is completed and "Due now" before that.
  */
 test.describe('Order payment breakdown', () => {
-    const openOrder = async (page: Page, orderNumber: string) => {
-        await page.goto('/admin/orders');
+    // The orders index lists one product type per page: `/admin/orders` is the
+    // digital list, and the completed fixture order holds a physical product.
+    const openOrder = async (
+        page: Page,
+        orderNumber: string,
+        listPath = '/admin/orders',
+    ) => {
+        await page.goto(listPath);
         await page
             .getByRole('link', { name: orderNumber, exact: true })
             .first()
@@ -40,7 +46,11 @@ test.describe('Order payment breakdown', () => {
     test('shows the shipping line and marks a completed order as paid', async ({
         page,
     }) => {
-        const breakdown = await openOrder(page, COMPLETED_ORDER_NUMBER);
+        const breakdown = await openOrder(
+            page,
+            COMPLETED_ORDER_NUMBER,
+            '/admin/orders/physical',
+        );
         await expect(breakdown).toBeVisible();
 
         await expect(
