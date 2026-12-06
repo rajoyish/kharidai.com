@@ -5,6 +5,14 @@ on:
     branches:
       - main
 
+# One deploy at a time. rsync --delete rewrites vendor/ and the app in place, so
+# a second deploy overlapping the first breaks the first one's health check
+# (artisan cannot boot mid-sync, APP_URL comes out empty, curl gets "/up").
+# Queue rather than cancel: a cancelled run could stop halfway through rsync.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
