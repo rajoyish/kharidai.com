@@ -34,3 +34,6 @@ yarn-error.log
 /test-results/
 /.playwright/
 /tests/browser/.auth/
+
+# Kiro AI settings are not used in this project.
+/.kiro
