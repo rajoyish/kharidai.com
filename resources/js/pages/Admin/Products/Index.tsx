@@ -14,6 +14,7 @@ import {
     edit,
     index as productsIndex,
     toggleStock,
+    toggleVisibility,
 } from '@/actions/App/Http/Controllers/Admin/ProductController';
 import { index as productGuides } from '@/actions/App/Http/Controllers/Admin/ProductGuideController';
 import { index as productVariants } from '@/actions/App/Http/Controllers/Admin/ProductVariantController';
@@ -32,6 +33,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Switch } from '@/components/ui/switch';
 import {
     Table,
     TableBody,
@@ -51,6 +53,8 @@ type Product = {
     slug: string;
     type: 'physical' | 'digital' | 'service';
     in_stock: boolean;
+    /** Hand-set switch that lists or hides the product on the storefront. */
+    is_visible: boolean;
     /** False once every variant is out of stock, which unlists the product. */
     has_variant_in_stock: boolean;
     categories?: {
@@ -66,6 +70,7 @@ type ProductTypeOption = {
 
 const PRODUCT_IMAGE_COLUMN_CLASSES = 'w-22 min-w-22 max-w-22 px-4';
 const PRODUCT_STATUS_COLUMN_CLASSES = 'w-33 min-w-33';
+const PRODUCT_VISIBLE_COLUMN_CLASSES = 'w-20 min-w-20';
 
 export default function ProductsIndex({
     products,
@@ -100,6 +105,24 @@ export default function ProductsIndex({
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
+            },
+        );
+    };
+
+    const [togglingVisibilityProductId, setTogglingVisibilityProductId] =
+        useState<number | null>(null);
+
+    const handleToggleVisibility = (product: Product) => {
+        setTogglingVisibilityProductId(product.id);
+
+        router.patch(
+            toggleVisibility(product).url,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => {
+                    setTogglingVisibilityProductId(null);
+                },
             },
         );
     };
@@ -167,6 +190,11 @@ export default function ProductsIndex({
                             >
                                 Status
                             </TableHead>
+                            <TableHead
+                                className={PRODUCT_VISIBLE_COLUMN_CLASSES}
+                            >
+                                Visible
+                            </TableHead>
                             <TableHead className="text-right">
                                 Actions
                             </TableHead>
@@ -230,6 +258,21 @@ export default function ProductsIndex({
                                               ? 'In Stock'
                                               : 'Variants out'}
                                     </span>
+                                </TableCell>
+                                <TableCell
+                                    className={PRODUCT_VISIBLE_COLUMN_CLASSES}
+                                >
+                                    <Switch
+                                        checked={product.is_visible}
+                                        onCheckedChange={() =>
+                                            handleToggleVisibility(product)
+                                        }
+                                        disabled={
+                                            togglingVisibilityProductId ===
+                                            product.id
+                                        }
+                                        aria-label={`${product.is_visible ? 'Hide' : 'Show'} ${product.title} on the storefront`}
+                                    />
                                 </TableCell>
                                 <TableCell className="flex h-18 items-center justify-end gap-1.5">
                                     <Button
@@ -338,7 +381,7 @@ export default function ProductsIndex({
                         {products.length === 0 && (
                             <TableRow>
                                 <TableCell
-                                    colSpan={5}
+                                    colSpan={6}
                                     className="h-24 text-center text-muted-foreground"
                                 >
                                     {filters.search
