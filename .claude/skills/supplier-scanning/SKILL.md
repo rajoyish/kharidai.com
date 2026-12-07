@@ -31,9 +31,19 @@ and approves. Seeders are not used for supplier data.
 | `php artisan suppliers:explore {id} [--recipe=draft.json] [--output=messages.json]` | Dumps the bot's raw messages, for writing a recipe. |
 | `php artisan suppliers:scan {id} --dry-run` | Shows what the saved recipe reads. Changes nothing. |
 | `php artisan suppliers:export-batch {id} out.json [--from=messages.json] [--partial]` | Writes an import file with TODOs to fill in. |
+| `php artisan suppliers:validate-batch file.json [--supplier={id}]` | Checks an enriched file as an upload would; `--supplier` also warns about keys that supplier is not known to list. |
 | `php artisan suppliers:scan {id}` | Real scan: applies price and stock changes, raises a batch for new or renamed items. |
 
 The scanner bundle must be built first: `npm run build:scanner`.
+
+Admin → Imports does the same round trip without a terminal: **Export**
+queues a dry-run scan that the next `suppliers:scan --due` run performs
+(before any scheduled scan, under the same lock; locally run that command
+yourself), then offers the file for download. It keeps the last good file
+until a newer export succeeds. The page also offers `categories.json`, checks an
+enriched file as soon as it is chosen, and uploads it. A dry run never
+changes the catalog, but a flood wait still pauses the supplier and an
+expired or banned session still switches scanning off.
 
 ## Workflow for a new supplier
 

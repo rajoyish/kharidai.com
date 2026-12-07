@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Supplier;
+use App\Services\CatalogImport\SupplierBatchExporter;
 use App\Services\Telegram\Scanner\ScanSupplier;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -13,15 +14,23 @@ use Illuminate\Console\Command;
  *
  * The scheduler runs `--due` every five minutes, which scans at most one
  * supplier per run, the one waiting longest: a scan can take minutes, and
- * shared hosting must never run several at once.
+ * shared hosting must never run several at once. A catalog export requested
+ * in Admin → Imports is a scan too, so it takes that run's turn first.
  */
 #[Signature('suppliers:scan {supplier? : Supplier id} {--due : Scan the supplier most overdue, if any} {--dry-run : Show what the scan reads without changing anything}')]
 #[Description('Scan supplier Telegram bots for prices and stock.')]
 class ScanSuppliers extends Command
 {
-    public function handle(ScanSupplier $scanner): int
+    public function handle(ScanSupplier $scanner, SupplierBatchExporter $exporter): int
     {
         if ($this->option('due')) {
+            if (($export = $exporter->claimNext()) !== null) {
+                $exporter->run($export);
+                $this->components->info("{$export->supplier->name}: export ".$export->status->label().'.');
+
+                return self::SUCCESS;
+            }
+
             if ($scanner->blockedReason() !== null) {
                 return self::SUCCESS;
             }

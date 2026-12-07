@@ -9,6 +9,7 @@ use App\Enums\ImportItemKind;
 use App\Enums\ImportItemStatus;
 use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportBatchItem;
 use App\Models\Product;
@@ -19,8 +20,11 @@ use App\Services\CatalogImport\CreditTextSanitizer;
 use App\Services\CatalogImport\ImportBatchBuilder;
 use App\Services\CatalogImport\ImportBatchSchema;
 use App\Services\CatalogImport\ImportBuildResult;
+use App\Services\CatalogImport\ImportFileCheck;
 use App\Services\Procurement\PriceCalculator;
 use App\Services\Procurement\SupplierPricingRule;
+use App\Services\Telegram\Scanner\ScanSupplier;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,7 +38,10 @@ use Inertia\Response;
  * Review and approve supplier catalogs before they reach the store.
  *
  * Batches come from scans, forwarded messages, or a JSON file (written by a
- * local agent) uploaded here. Nothing is applied until approved.
+ * local agent) uploaded here. Nothing is applied until approved. The page
+ * also exports a supplier's catalog for the agent to enrich, hands it the
+ * category list, and checks the enriched file before upload, so the whole
+ * round trip needs no terminal.
  */
 class ImportBatchController extends Controller
 {
@@ -48,7 +55,7 @@ class ImportBatchController extends Controller
         private readonly SupplierPricingRule $pricingRule,
     ) {}
 
-    public function index(): Response
+    public function index(ScanSupplier $scanner): Response
     {
         $batches = ImportBatch::query()
             ->with(['supplier:id,name', 'creator:id,name'])
@@ -72,14 +79,67 @@ class ImportBatchController extends Controller
 
         return Inertia::render('Admin/Imports/Index', [
             'batches' => $batches,
-            'suppliers' => Supplier::query()->orderBy('name')->get(['id', 'name']),
+            'suppliers' => Supplier::query()->orderBy('name')->get()->map(fn (Supplier $supplier): array => [
+                'id' => $supplier->id,
+                'name' => $supplier->name,
+                'is_scannable' => $supplier->isScannable(),
+            ]),
+            'scannerBlockedReason' => $scanner->blockedReason(),
+            'exports' => SupplierCatalogExportController::summaries(),
+            'categories' => $this->categoryReference(),
         ]);
+    }
+
+    /**
+     * Check an enriched file as an upload would, without creating a batch:
+     * the panel's `suppliers:validate-batch`.
+     */
+    public function check(Request $request, ImportFileCheck $checker): JsonResponse
+    {
+        $request->validate([
+            'supplier_id' => 'nullable|integer|exists:suppliers,id',
+            'file' => 'required|file|max:'.ImportBatchSchema::MAX_UPLOAD_KB,
+        ]);
+
+        $data = $checker->decode((string) $request->file('file')->get());
+
+        $supplier = $request->filled('supplier_id') ? Supplier::query()->findOrFail($request->integer('supplier_id')) : null;
+
+        return response()->json($checker->check($data, $supplier));
+    }
+
+    /**
+     * Every category as `slug`, `name` and `type`, for the agent enriching a
+     * file to choose `product.category_slugs` from.
+     */
+    public function categories(): JsonResponse
+    {
+        return response()
+            ->json($this->categoryReference(), options: JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            ->header('Content-Disposition', 'attachment; filename="categories.json"')
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * @return list<array{slug: string, name: string, type: string|null}>
+     */
+    private function categoryReference(): array
+    {
+        return Category::query()
+            ->orderBy('slug')
+            ->get(['slug', 'name', 'type'])
+            ->map(fn (Category $category): array => [
+                'slug' => $category->slug,
+                'name' => $category->name,
+                'type' => $category->type?->value,
+            ])
+            ->all();
     }
 
     /**
      * Upload a JSON catalog file and turn it into a batch.
      */
-    public function store(Request $request, ImportBatchSchema $schema, ImportBatchBuilder $builder): RedirectResponse
+    public function store(Request $request, ImportBatchSchema $schema, ImportBatchBuilder $builder, ImportFileCheck $checker): RedirectResponse
     {
         $request->validate([
             'supplier_id' => 'required|integer|exists:suppliers,id',
@@ -87,11 +147,7 @@ class ImportBatchController extends Controller
             'include_ignored' => 'sometimes|boolean',
         ]);
 
-        $decoded = json_decode((string) $request->file('file')->get(), true);
-
-        if (! is_array($decoded)) {
-            throw ValidationException::withMessages(['file' => 'The file is not valid JSON.']);
-        }
+        $decoded = $checker->decode((string) $request->file('file')->get());
 
         try {
             $upload = $schema->validate($decoded);

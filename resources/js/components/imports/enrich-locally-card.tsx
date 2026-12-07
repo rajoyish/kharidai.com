@@ -1,0 +1,224 @@
+import { Check, Copy, Download } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { categories as categoriesDownload } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import type { CatalogExport } from '@/components/imports/catalog-export-card';
+import { FormField } from '@/components/procurement/form-field';
+import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { useClipboard } from '@/hooks/use-clipboard';
+
+export type CategoryReference = {
+    slug: string;
+    name: string;
+    type: 'digital' | 'physical' | 'service' | null;
+};
+
+/** The skill in .claude/skills and .agents/skills that the prompt hands off to. */
+const SKILL_NAME = 'enrich-supplier-export';
+
+const COPIED_FEEDBACK_MS = 1500;
+
+/**
+ * Step 2: enriching happens off the server, with a coding agent. This card
+ * hands over what the agent needs: the category list that
+ * `product.category_slugs` is chosen from, and a setup prompt naming the
+ * downloaded file and the skill that explains the rules.
+ */
+export function EnrichLocallyCard({
+    categories,
+    exports,
+}: {
+    categories: CategoryReference[];
+    exports: CatalogExport[];
+}) {
+    const withFile = exports.filter((entry) => entry.file !== null);
+    const [chosenId, setChosenId] = useState<string>('');
+    const chosen =
+        withFile.find((entry) => String(entry.id) === chosenId) ?? withFile[0];
+
+    const prompt = setupPrompt(chosen);
+    const categoriesJson = JSON.stringify(categories, null, 4);
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>2. Enrich it locally</CardTitle>
+                <CardDescription>
+                    Download both files, open your coding agent in the
+                    kharidai.com repository, and paste the prompt. The agent
+                    writes titles, descriptions, SEO copy and categories, and
+                    leaves every <code>key</code>, <code>name</code>,{' '}
+                    <code>cost_credits</code> and <code>in_stock</code> as
+                    exported.
+                </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5">
+                <div className="grid gap-2">
+                    <p className="text-sm text-muted-foreground">
+                        {categories.length === 1
+                            ? '1 category'
+                            : `${categories.length} categories`}
+                        , as <code>slug</code>, <code>name</code> and{' '}
+                        <code>type</code>, ordered by slug. A category with no
+                        type fits any product type.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                        <Button asChild variant="outline">
+                            <a href={categoriesDownload.url()} download>
+                                <Download />
+                                Download categories.json
+                            </a>
+                        </Button>
+                        <CopyTextButton
+                            text={categoriesJson}
+                            label="Copy as JSON"
+                            announcement="Category list copied to clipboard"
+                        />
+                    </div>
+                </div>
+
+                <div className="grid gap-3">
+                    {withFile.length > 1 && (
+                        <FormField id="prompt_export" label="Prompt for">
+                            <Select
+                                value={String(chosen?.id ?? '')}
+                                onValueChange={(value) =>
+                                    setChosenId(String(value))
+                                }
+                            >
+                                <SelectTrigger id="prompt_export">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {withFile.map((entry) => (
+                                        <SelectItem
+                                            key={entry.id}
+                                            value={String(entry.id)}
+                                        >
+                                            {entry.supplier_name}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </FormField>
+                    )}
+                    <FormField
+                        id="setup_prompt"
+                        label="Setup prompt for your coding agent"
+                        hint={
+                            chosen
+                                ? `Fills in ${chosen.file?.download_name}. If your browser renamed the download, fix the path before sending.`
+                                : 'Export a supplier first and the prompt names its file. Until then, replace the <placeholders>.'
+                        }
+                    >
+                        <Textarea
+                            id="setup_prompt"
+                            readOnly
+                            value={prompt}
+                            className="max-h-72 font-mono text-xs"
+                            onFocus={(event) => event.currentTarget.select()}
+                        />
+                    </FormField>
+                    <div>
+                        <CopyTextButton
+                            text={prompt}
+                            label="Copy prompt"
+                            announcement="Setup prompt copied to clipboard"
+                        />
+                    </div>
+                </div>
+            </CardContent>
+        </Card>
+    );
+}
+
+/**
+ * What the admin pastes into a coding agent. It names the skill by path as
+ * well as by name, so an agent that does not load skills on its own still
+ * reads the rules.
+ */
+function setupPrompt(entry: CatalogExport | undefined): string {
+    const file = entry?.file ?? null;
+    const exportName =
+        file?.download_name ?? '<supplier>-batch-<timestamp>.json';
+    const enrichedName = exportName.replace(/\.json$/, '.enriched.json');
+    const supplier = entry
+        ? `${entry.supplier_name} (supplier id ${entry.supplier_id})`
+        : '<supplier name> (supplier id <id>)';
+    const contents = file
+        ? `${file.items_count} priced ${file.items_count === 1 ? 'item' : 'items'}, ${file.in_stock_count} in stock, ${file.full_catalog ? 'full catalog' : 'partial file'}`
+        : '<what the export holds>';
+
+    return [
+        `Use the ${SKILL_NAME} skill (.claude/skills/${SKILL_NAME}/SKILL.md in this repository) to enrich a supplier catalog export for Admin → Imports.`,
+        '',
+        `Supplier: ${supplier}`,
+        `Export: ~/Downloads/${exportName} (${contents})`,
+        'Categories: ~/Downloads/categories.json',
+        '',
+        `Write the result to ~/Downloads/${enrichedName}. Leave the downloaded files unchanged and keep both out of the repository.`,
+        'Keep every key, name, cost_credits and in_stock exactly as exported, and keep every item.',
+        `Validate with: php artisan suppliers:validate-batch ~/Downloads/${enrichedName} --supplier=${entry?.supplier_id ?? '<id>'}`,
+        'Then give me the review summary the skill describes. I will upload the file myself.',
+    ].join('\n');
+}
+
+function CopyTextButton({
+    text,
+    label,
+    announcement,
+}: {
+    text: string;
+    label: string;
+    announcement: string;
+}) {
+    const [, copy] = useClipboard();
+    const [hasCopied, setHasCopied] = useState(false);
+
+    useEffect(() => {
+        if (!hasCopied) {
+            return;
+        }
+
+        const timeout = setTimeout(
+            () => setHasCopied(false),
+            COPIED_FEEDBACK_MS,
+        );
+
+        return () => clearTimeout(timeout);
+    }, [hasCopied]);
+
+    return (
+        <>
+            <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                    if (await copy(text)) {
+                        setHasCopied(true);
+                    }
+                }}
+            >
+                {hasCopied ? <Check /> : <Copy />}
+                {hasCopied ? 'Copied' : label}
+            </Button>
+            <span aria-live="polite" className="sr-only">
+                {hasCopied ? announcement : ''}
+            </span>
+        </>
+    );
+}

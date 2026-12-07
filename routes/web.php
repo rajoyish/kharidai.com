@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\ServiceEngagementController;
 use App\Http\Controllers\Admin\ShippingController;
 use App\Http\Controllers\Admin\SubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Admin\SupplierAutomationController;
+use App\Http\Controllers\Admin\SupplierCatalogExportController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierOfferController;
 use App\Http\Controllers\Admin\TitheController;
@@ -193,6 +194,10 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     // Supplier catalogs waiting for review: uploaded JSON, scans, forwarded messages.
     Route::get('imports', [ImportBatchController::class, 'index'])->name('imports.index');
     Route::post('imports', [ImportBatchController::class, 'store'])->name('imports.store');
+    Route::post('imports/check', [ImportBatchController::class, 'check'])->name('imports.check');
+    Route::get('imports/categories', [ImportBatchController::class, 'categories'])->name('imports.categories');
+    Route::post('imports/exports', [SupplierCatalogExportController::class, 'store'])->name('imports.exports.store');
+    Route::get('imports/exports/{export}/download', [SupplierCatalogExportController::class, 'download'])->name('imports.exports.download');
     Route::get('imports/{import}', [ImportBatchController::class, 'show'])->name('imports.show');
     Route::post('imports/{import}/apply', [ImportBatchController::class, 'apply'])->name('imports.apply');
     Route::post('imports/{import}/reject', [ImportBatchController::class, 'reject'])->name('imports.reject');

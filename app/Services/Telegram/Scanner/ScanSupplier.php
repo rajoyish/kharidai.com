@@ -155,20 +155,29 @@ class ScanSupplier
     {
         $message = $this->withoutSupplierSecrets($supplier, $message);
         $outcome = [...$outcome, 'error_code' => $code, 'error' => $message];
+        $isFloodWait = $code === 'FLOOD_WAIT';
+        $isAccountProblem = in_array($code, ['SESSION_INVALID', 'ACCOUNT_BANNED'], true);
 
-        if ($dryRun) {
+        // A dry run changes nothing about the supplier's scan record, but
+        // Telegram's answer is about the scanner account, not the run: a
+        // flood wait or a dead session must stop every later scan, dry or not.
+        if ($dryRun && ! $isFloodWait && ! $isAccountProblem) {
             return $outcome;
         }
 
-        $supplier->forceFill([
-            'next_scan_at' => $this->nextScanAt(),
-            'scan_paused_until' => $code === 'FLOOD_WAIT' ? now()->addSeconds(($waitSeconds ?? 0) + 60) : $supplier->scan_paused_until,
-            'last_scan_error_code' => mb_substr($code, 0, 40),
-            'last_scan_error' => mb_substr($message, 0, 500),
-            'last_scan_error_at' => now(),
-        ])->save();
-
-        $isAccountProblem = in_array($code, ['SESSION_INVALID', 'ACCOUNT_BANNED'], true);
+        if ($dryRun) {
+            if ($isFloodWait) {
+                $supplier->forceFill(['scan_paused_until' => now()->addSeconds(($waitSeconds ?? 0) + 60)])->save();
+            }
+        } else {
+            $supplier->forceFill([
+                'next_scan_at' => $this->nextScanAt(),
+                'scan_paused_until' => $isFloodWait ? now()->addSeconds(($waitSeconds ?? 0) + 60) : $supplier->scan_paused_until,
+                'last_scan_error_code' => mb_substr($code, 0, 40),
+                'last_scan_error' => mb_substr($message, 0, 500),
+                'last_scan_error_at' => now(),
+            ])->save();
+        }
 
         if ($isAccountProblem) {
             $this->sessions->disable($code === 'ACCOUNT_BANNED'
@@ -177,7 +186,7 @@ class ScanSupplier
         }
 
         $this->notifier->send(
-            BotReply::text(($isAccountProblem ? '🚨 ' : '⚠️ ').'Scan of '.e($supplier->name).' failed ('.e($code).'): '.e($message)),
+            BotReply::text(($isAccountProblem ? '🚨 ' : '⚠️ ').($dryRun ? 'Dry-run scan' : 'Scan').' of '.e($supplier->name).' failed ('.e($code).'): '.e($message)),
             $isAccountProblem ? 'scanner:account:'.$code : 'scanner:'.$supplier->id.':'.$code,
         );
 

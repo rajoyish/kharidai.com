@@ -359,3 +359,10 @@ it('pages the price history and purchases on their own, while the chart keeps ev
             ->where('chart.prices.0.price', 100)
             ->has('chart.purchases', 11));
 });
+
+it('answers an invalid quote with JSON errors for the calculator, not a redirect', function () {
+    $this->actingAs($this->admin)
+        ->postJson(quoteUrl($this->product, $this->variant), pricingInput($this->supplier, ['supplier_cost_credits' => '']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('supplier_cost_credits');
+});

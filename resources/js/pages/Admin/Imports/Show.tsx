@@ -1,5 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
+import { BookOpen, ChevronRight, Lock, Sparkles, Tag } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
     apply as applyBatch,
     reject as rejectBatch,
@@ -13,6 +15,14 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -188,51 +198,193 @@ function QuoteSummary({ quote }: { quote: Item['quote'] }) {
     );
 }
 
-/** The product and variant a new item would become, as the agent wrote them. */
+/**
+ * The product and variant a new item would become, as the agent wrote them:
+ * one line on the card, the whole listing in a dialog.
+ */
 function ProposedListing({ payload }: { payload: ItemPayload }) {
-    if (!payload.product) {
+    const { product, variant, guide } = payload;
+
+    if (!product) {
         return null;
     }
 
     return (
-        <details className="text-xs">
-            <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
-                Proposed listing
-            </summary>
-            <div className="mt-2 grid gap-1.5 break-words">
-                <div>
-                    <b>{payload.product.title}</b> · {payload.variant?.name}
+        <Dialog>
+            <DialogTrigger asChild>
+                <button
+                    type="button"
+                    className="group flex w-full items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2.5 text-left transition-colors hover:border-border-strong hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
+                >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-md bg-background text-muted-foreground shadow-xs group-hover:text-foreground">
+                        <Sparkles className="size-4" />
+                    </span>
+                    <span className="grid min-w-0 flex-1">
+                        <span className="text-xs text-muted-foreground">
+                            Proposed listing
+                        </span>
+                        <span className="truncate text-sm font-medium">
+                            {product.title}
+                            {variant?.name && (
+                                <span className="font-normal text-muted-foreground">
+                                    {' · '}
+                                    {variant.name}
+                                </span>
+                            )}
+                        </span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                </button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+                <DialogHeader>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="neutral" className="capitalize">
+                            {product.type ?? 'digital'}
+                        </Badge>
+                        {variant?.validity_months && (
+                            <Badge variant="info">
+                                {variant.validity_months}{' '}
+                                {variant.validity_months === 1
+                                    ? 'month'
+                                    : 'months'}
+                            </Badge>
+                        )}
+                        {guide && <Badge variant="warning">Draft guide</Badge>}
+                    </div>
+                    <DialogTitle className="text-xl leading-tight">
+                        {product.title}
+                    </DialogTitle>
+                    {variant?.name && (
+                        <DialogDescription>{variant.name}</DialogDescription>
+                    )}
+                </DialogHeader>
+
+                <div className="grid gap-6 text-sm break-words">
+                    <ListingSection title="Storefront">
+                        {product.description && (
+                            <p className="leading-relaxed">
+                                {product.description}
+                            </p>
+                        )}
+                        {variant?.details && (
+                            <p className="rounded-md bg-muted/60 px-3 py-2 text-muted-foreground">
+                                {variant.details}
+                            </p>
+                        )}
+                        {!!product.category_slugs?.length && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {product.category_slugs.map((slug) => (
+                                    <Badge key={slug} variant="outline">
+                                        <Tag />
+                                        {slug}
+                                    </Badge>
+                                ))}
+                            </div>
+                        )}
+                    </ListingSection>
+
+                    {(product.seo_title || product.seo_description) && (
+                        <ListingSection title="Search preview">
+                            <div className="grid gap-1 rounded-lg border px-4 py-3">
+                                <span className="text-xs text-muted-foreground">
+                                    kharidai.com › products
+                                </span>
+                                <span className="text-base leading-snug font-medium text-info">
+                                    {product.seo_title ?? product.title}
+                                </span>
+                                {product.seo_description && (
+                                    <span className="text-muted-foreground">
+                                        {product.seo_description}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                                {product.seo_title && (
+                                    <LengthHint
+                                        label="Title"
+                                        length={product.seo_title.length}
+                                        min={50}
+                                        max={60}
+                                    />
+                                )}
+                                {product.seo_description && (
+                                    <LengthHint
+                                        label="Description"
+                                        length={product.seo_description.length}
+                                        min={140}
+                                        max={160}
+                                    />
+                                )}
+                            </div>
+                        </ListingSection>
+                    )}
+
+                    {variant?.hidden_description && (
+                        <ListingSection title="Members only">
+                            <div className="flex gap-3 rounded-lg border border-dashed px-4 py-3">
+                                <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                                <p className="whitespace-pre-line">
+                                    {variant.hidden_description}
+                                </p>
+                            </div>
+                        </ListingSection>
+                    )}
+
+                    {guide && (
+                        <ListingSection title="Draft guide">
+                            <div className="grid gap-2 rounded-lg bg-muted/40 px-4 py-3">
+                                <p className="flex items-center gap-2 font-medium">
+                                    <BookOpen className="size-4 text-muted-foreground" />
+                                    {guide.title}
+                                </p>
+                                <p className="whitespace-pre-line text-muted-foreground">
+                                    {guide.content}
+                                </p>
+                            </div>
+                        </ListingSection>
+                    )}
                 </div>
-                {payload.product.description && (
-                    <p>{payload.product.description}</p>
-                )}
-                {payload.variant?.details && <p>{payload.variant.details}</p>}
-                {payload.variant?.validity_months && (
-                    <p>Validity: {payload.variant.validity_months} mo.</p>
-                )}
-                {!!payload.product.category_slugs?.length && (
-                    <p>
-                        Categories: {payload.product.category_slugs.join(', ')}
-                    </p>
-                )}
-                {payload.product.seo_title && (
-                    <p>SEO title: {payload.product.seo_title}</p>
-                )}
-                {payload.product.seo_description && (
-                    <p>Meta description: {payload.product.seo_description}</p>
-                )}
-                {payload.variant?.hidden_description && (
-                    <p className="whitespace-pre-line text-muted-foreground">
-                        Members only: {payload.variant.hidden_description}
-                    </p>
-                )}
-                {payload.guide && (
-                    <p className="text-muted-foreground">
-                        Draft guide: {payload.guide.title}
-                    </p>
-                )}
-            </div>
-        </details>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function ListingSection({
+    title,
+    children,
+}: {
+    title: string;
+    children: ReactNode;
+}) {
+    return (
+        <section className="grid gap-2.5">
+            <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {title}
+            </h3>
+            {children}
+        </section>
+    );
+}
+
+/** A length against its search-snippet target, flagged when outside it. */
+function LengthHint({
+    label,
+    length,
+    min,
+    max,
+}: {
+    label: string;
+    length: number;
+    min: number;
+    max: number;
+}) {
+    const isInRange = length >= min && length <= max;
+
+    return (
+        <span className={cn(!isInRange && 'text-warning')}>
+            {label} {length} chars (aim {min}–{max})
+        </span>
     );
 }
 
