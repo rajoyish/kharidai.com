@@ -47,6 +47,16 @@ class CallbackStore
     }
 
     /**
+     * The button that brings back the main admin menu.
+     *
+     * @return array{text: string, callback_data: string}
+     */
+    public function menuButton(): array
+    {
+        return $this->button('🏠 Menu', 'menu');
+    }
+
+    /**
      * Take an action out of the store; null when it expired, was already used
      * or never existed.
      *

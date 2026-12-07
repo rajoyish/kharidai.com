@@ -64,6 +64,21 @@ class ImportBatchItem extends Model
     }
 
     /**
+     * What a waiting item may become: a changed or missing item follows the
+     * supplier or is skipped, and a sold-out new item cannot add to the catalog.
+     *
+     * @return list<ImportItemDecision>
+     */
+    public function allowedDecisions(): array
+    {
+        return match (true) {
+            $this->kind !== ImportItemKind::New => [ImportItemDecision::Apply, ImportItemDecision::Skip],
+            $this->isSoldOut() => [ImportItemDecision::Link, ImportItemDecision::Skip],
+            default => [ImportItemDecision::Link, ImportItemDecision::NewVariant, ImportItemDecision::NewProduct, ImportItemDecision::Skip],
+        };
+    }
+
+    /**
      * Whether the supplier listed this item as sold out when it was last seen.
      */
     public function isSoldOut(): bool

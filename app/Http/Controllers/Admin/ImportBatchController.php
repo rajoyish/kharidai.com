@@ -258,7 +258,7 @@ class ImportBatchController extends Controller
         abort_unless($import->isPending() && $item->isPending(), 409, 'This item can no longer be changed.');
 
         $validated = $request->validate([
-            'decision' => ['required', Rule::enum(ImportItemDecision::class)->only($this->allowedDecisions($item))],
+            'decision' => ['required', Rule::enum(ImportItemDecision::class)->only($item->allowedDecisions())],
             'target_variant_id' => ['nullable', 'required_if:decision,link', 'integer', 'exists:product_variants,id'],
             'target_product_id' => ['nullable', 'required_if:decision,new_variant', 'integer', 'exists:products,id'],
             'manual_npr_per_credit' => 'nullable|numeric|gt:0|max:99999999',
@@ -311,7 +311,7 @@ class ImportBatchController extends Controller
             throw ValidationException::withMessages(['item_ids' => 'Some selected items are no longer waiting. Reload the page and try again.']);
         }
 
-        $refused = $items->reject(fn (ImportBatchItem $item): bool => in_array($decision, $this->allowedDecisions($item), true));
+        $refused = $items->reject(fn (ImportBatchItem $item): bool => in_array($decision, $item->allowedDecisions(), true));
 
         if ($refused->isNotEmpty()) {
             throw ValidationException::withMessages(['decision' => "\"{$decision->label()}\" does not apply to: ".$refused->map(fn (ImportBatchItem $item): string => $item->payload['name'])->implode(', ').'.']);
@@ -354,21 +354,6 @@ class ImportBatchController extends Controller
         $this->toast($counts['failed'] > 0 ? 'error' : 'success', $message);
 
         return redirect()->back();
-    }
-
-    /**
-     * What a waiting item may become: a changed or missing item follows the
-     * supplier or is skipped, and a sold-out new item cannot add to the catalog.
-     *
-     * @return list<ImportItemDecision>
-     */
-    private function allowedDecisions(ImportBatchItem $item): array
-    {
-        return match (true) {
-            $item->kind !== ImportItemKind::New => [ImportItemDecision::Apply, ImportItemDecision::Skip],
-            $item->isSoldOut() => [ImportItemDecision::Link, ImportItemDecision::Skip],
-            default => [ImportItemDecision::Link, ImportItemDecision::NewVariant, ImportItemDecision::NewProduct, ImportItemDecision::Skip],
-        };
     }
 
     public function reject(Request $request, ImportBatch $import): RedirectResponse

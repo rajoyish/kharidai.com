@@ -52,7 +52,7 @@ class BotApi
             'resize_keyboard' => true,
             'is_persistent' => true,
         ];
-        $caption = 'Use the button below to reopen the admin menu.';
+        $caption = 'Tap the button below at any time to reopen the admin menu.';
         $logoPath = public_path('images/logo-email.png');
 
         if (is_readable($logoPath)) {
@@ -75,25 +75,46 @@ class BotApi
     }
 
     /**
+     * Replace a message's text and buttons in place.
+     *
      * @param  list<list<array<string, mixed>>>  $keyboard
+     * @return bool Whether Telegram changed the message; false when it is too
+     *              old to edit, unchanged, or gone.
      */
-    public function editMessageText(int|string $chatId, int $messageId, string $html, array $keyboard = []): void
+    public function editMessageText(int|string $chatId, int $messageId, string $html, array $keyboard = []): bool
     {
-        $this->call('editMessageText', [
+        return $this->call('editMessageText', [
             'chat_id' => $chatId,
             'message_id' => $messageId,
             'text' => $html,
             'parse_mode' => 'HTML',
             'link_preview_options' => ['is_disabled' => true],
             'reply_markup' => ['inline_keyboard' => $this->openableButtons($keyboard)],
+        ]) !== null;
+    }
+
+    /**
+     * Remove a message's buttons, keeping its text.
+     */
+    public function clearButtons(int|string $chatId, int $messageId): void
+    {
+        $this->call('editMessageReplyMarkup', [
+            'chat_id' => $chatId,
+            'message_id' => $messageId,
+            'reply_markup' => ['inline_keyboard' => []],
         ]);
     }
 
-    public function answerCallbackQuery(string $callbackQueryId, ?string $text = null): void
+    /**
+     * Acknowledge a button press, optionally with a short toast, or a popup
+     * the admin must dismiss when $asPopup is set.
+     */
+    public function answerCallbackQuery(string $callbackQueryId, ?string $text = null, bool $asPopup = false): void
     {
         $this->call('answerCallbackQuery', array_filter([
             'callback_query_id' => $callbackQueryId,
             'text' => $text,
+            'show_alert' => $asPopup,
         ]));
     }
 

@@ -15,6 +15,7 @@ use App\Services\Telegram\AdminBot\BotReply;
 use App\Services\Telegram\AdminBot\CallbackStore;
 use App\Services\Telegram\AdminBot\CatalogAlerts;
 use App\Services\Telegram\BotApi;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -51,12 +52,14 @@ function botButton(string $callbackData, int $fromId = ADMIN_TELEGRAM_ID): array
 }
 
 /**
+ * The text of every message the bot sent or redrew in place.
+ *
  * @return list<string>
  */
 function sentTexts(): array
 {
     return Http::recorded()
-        ->filter(fn (array $pair): bool => str_ends_with($pair[0]->url(), '/sendMessage'))
+        ->filter(fn (array $pair): bool => str_ends_with($pair[0]->url(), '/sendMessage') || str_ends_with($pair[0]->url(), '/editMessageText'))
         ->map(fn (array $pair): string => (string) $pair[0]['text'])
         ->values()
         ->all();
@@ -110,7 +113,63 @@ it('runs a button once and refuses it the second time', function () {
     $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), $headers)->assertOk();
 
     expect($variant->refresh()->in_stock)->toBeFalse()
-        ->and(sentTexts()[1])->toBe('That button has expired. Open the item again.');
+        ->and(sentTexts())->toHaveCount(1);
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/answerCallbackQuery')
+        && ($request->data()['text'] ?? null) === '⌛ That button has expired. Open the item again.'
+        && ($request->data()['show_alert'] ?? null) === true);
+});
+
+it('redraws the pressed message instead of sending a new one', function () {
+    $variant = ProductVariant::factory()->create(['in_stock' => true]);
+    $callback = app(CallbackStore::class)->button('Open', 'variant.show', ['id' => $variant->id])['callback_data'];
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])->assertOk();
+
+    Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'));
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/editMessageText')
+        && $request['message_id'] === 5
+        && str_contains((string) $request['text'], e($variant->name)));
+});
+
+it('sends a new message when the pressed one can no longer be edited', function () {
+    Http::swap(new HttpFactory);
+    Http::fake([
+        '*/editMessageText' => Http::response(['ok' => false, 'description' => 'message is not modified'], 400),
+        '*' => Http::response(['ok' => true, 'result' => []]),
+    ]);
+    $callback = app(CallbackStore::class)->button('Batches', 'batch.index')['callback_data'];
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])->assertOk();
+
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage')
+        && $request['text'] === '✨ No import batches are waiting for review.');
+});
+
+it('goes back to the item when a confirmation is declined', function () {
+    $product = Product::factory()->create(['title' => 'Netflix Premium', 'is_visible' => true]);
+    $callback = app(CallbackStore::class)->button('Hide', 'product.toggle_visible', ['id' => $product->id], 'Hide it?')['callback_data'];
+    $webhook = route('telegram.webhook', 'path-token');
+    $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
+
+    $this->postJson($webhook, botButton($callback), $headers)->assertOk();
+    $confirmation = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/editMessageText'))->sole()[0];
+    [$yes, $no] = $confirmation['reply_markup']['inline_keyboard'][0];
+    expect([$yes['text'], $no['text']])->toBe(['✅ Yes', '✖️ No']);
+
+    $this->postJson($webhook, botButton($no['callback_data']), $headers)->assertOk();
+
+    expect($product->refresh()->is_visible)->toBeTrue()
+        ->and(sentTexts()[1])->toContain('<b>Netflix Premium</b>');
+});
+
+it('keeps an ignored alert but takes its buttons away', function () {
+    $callback = app(CallbackStore::class)->button('🙈 Ignore', 'alert.ignore')['callback_data'];
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])->assertOk();
+
+    expect(sentTexts())->toBe([]);
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/editMessageReplyMarkup')
+        && $request['reply_markup'] === ['inline_keyboard' => []]);
 });
 
 it('asks before a button marked for confirmation acts', function () {
@@ -120,7 +179,7 @@ it('asks before a button marked for confirmation acts', function () {
     $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret']);
 
     expect($batch->refresh()->status)->toBe(ImportBatchStatus::Pending)
-        ->and(sentTexts())->toBe(['Reject batch?']);
+        ->and(sentTexts())->toBe(['❓ Reject batch?']);
 });
 
 it('approves the decided items of a batch from the bot', function () {
@@ -164,7 +223,7 @@ it('refuses a forwarded message from a bot that is not a supplier', function () 
         'forward_origin' => ['type' => 'user', 'sender_user' => ['id' => 42, 'is_bot' => true, 'username' => 'random_bot']],
     ]), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret']);
 
-    expect(sentTexts())->toBe(['@random_bot is not a supplier bot. Add it to a supplier\'s automation settings first.']);
+    expect(sentTexts())->toBe(['🚫 @random_bot is not a supplier bot. Add it to a supplier\'s automation settings first.']);
 });
 
 it('holds back a repeated alert within the window', function () {
@@ -215,15 +274,16 @@ it('refuses to register the menu after the website user loses admin rights', fun
 
 it('opens the menu and lets the admin search or navigate with buttons', function () {
     Product::factory()->create(['title' => 'Netflix Premium']);
+    ImportBatch::factory()->create();
     $webhook = route('telegram.webhook', 'path-token');
     $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
 
     $this->postJson($webhook, botMessage(['text' => '/menu']), $headers)->assertOk();
 
-    expect(sentTexts())->toBe(['<b>Kharidai Admin</b>']);
+    expect(sentTexts())->toBe(["🏪 <b>Kharidai Admin</b>\n🟢 1 live product · 📥 1 to review"]);
     $menu = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'))->first()[0];
-    [$browse, $search, $batches, $scanner] = array_merge(...$menu['reply_markup']['inline_keyboard']);
-    expect([$browse['text'], $search['text'], $batches['text'], $scanner['text']])->toBe(['Browse products', 'Find products', 'Import batches', 'Scanner status']);
+    [$browse, $search, $batches, $scanner, $help] = array_merge(...$menu['reply_markup']['inline_keyboard']);
+    expect([$browse['text'], $search['text'], $batches['text'], $scanner['text'], $help['text']])->toBe(['🛍 Products', '🔎 Find', '📥 Imports (1)', '🛰 Scanner', '❔ Help']);
     expect([$browse['style'], $batches['style']])->toBe(['primary', 'success']);
 
     $this->postJson($webhook, botButton($search['callback_data']), $headers)->assertOk();
@@ -232,10 +292,10 @@ it('opens the menu and lets the admin search or navigate with buttons', function
     $this->postJson($webhook, botButton($scanner['callback_data']), $headers)->assertOk();
     $this->postJson($webhook, botButton($browse['callback_data']), $headers)->assertOk();
 
-    expect(sentTexts()[2])->toBe('Products matching <b>Netflix</b>:');
-    expect(sentTexts()[3])->toContain('batches');
+    expect(sentTexts()[2])->toStartWith('🔎 <b>1 match</b> for <b>Netflix</b>');
+    expect(sentTexts()[3])->toContain('Import batches');
     expect(sentTexts()[4])->toContain('Supplier scanner');
-    expect(sentTexts()[5])->toBe('<b>Available products</b> · Page 1');
+    expect(sentTexts()[5])->toBe('🛍 <b>Available products</b> · page 1');
 });
 
 it('lists storefront-available products alphabetically and opens them by button', function () {
@@ -251,7 +311,7 @@ it('lists storefront-available products alphabetically and opens them by button'
 
     $reply = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'))->sole()[0];
     $buttons = array_merge(...$reply['reply_markup']['inline_keyboard']);
-    expect(array_column($buttons, 'text'))->toBe(['Atlas Design', 'Zen Music']);
+    expect(array_column($buttons, 'text'))->toBe(['Atlas Design', 'Zen Music', '🏠 Menu']);
 
     $this->postJson($webhook, botButton($buttons[0]['callback_data']), $headers)->assertOk();
 
@@ -265,26 +325,26 @@ it('lets the admin page through more than ten available products', function () {
 
     $this->postJson($webhook, botMessage(['text' => '/products']), $headers)->assertOk();
 
-    $replies = fn () => Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'));
+    $replies = fn () => Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage') || str_ends_with($request->url(), '/editMessageText'));
     $firstPage = array_merge(...$replies()->last()[0]['reply_markup']['inline_keyboard']);
-    expect($firstPage)->toHaveCount(11);
-    expect($firstPage[10]['text'])->toBe('Next');
+    expect($firstPage)->toHaveCount(12);
+    expect(array_column(array_slice($firstPage, 10), 'text'))->toBe(['🏠 Menu', 'Next ▶️']);
 
-    $this->postJson($webhook, botButton($firstPage[10]['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botButton($firstPage[11]['callback_data']), $headers)->assertOk();
 
     $secondPage = array_merge(...$replies()->last()[0]['reply_markup']['inline_keyboard']);
-    expect(array_column($secondPage, 'text'))->toBe(['Product 11', 'Previous']);
+    expect(array_column($secondPage, 'text'))->toBe(['Product 11', '◀️ Prev', '🏠 Menu']);
 
     $this->postJson($webhook, botButton($secondPage[1]['callback_data']), $headers)->assertOk();
 
-    expect(sentTexts()[2])->toBe('<b>Available products</b> · Page 1');
+    expect(sentTexts()[2])->toBe('🛍 <b>Available products</b> · page 1');
 });
 
 it('explains when no products are available', function () {
     $this->postJson(route('telegram.webhook', 'path-token'), botMessage(['text' => '/products']), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])
         ->assertOk();
 
-    expect(sentTexts())->toBe(['No products are currently available.']);
+    expect(sentTexts())->toBe(['🛍 No products are currently available.']);
 });
 
 it('installs a persistent menu launcher with the Kharidai wordmark', function () {
@@ -300,20 +360,23 @@ it('installs a persistent menu launcher with the Kharidai wordmark', function ()
 
         return (int) $parts['chat_id'] === ADMIN_TELEGRAM_ID
             && json_decode($parts['reply_markup'], true) === [
-                'keyboard' => [[['text' => 'Open admin menu', 'style' => 'success']]],
+                'keyboard' => [[['text' => '🏠 Admin menu', 'style' => 'success']]],
                 'resize_keyboard' => true,
                 'is_persistent' => true,
             ];
     });
 });
 
-it('opens the inline menu again from the persistent launcher without reinstalling it', function () {
-    $this->postJson(route('telegram.webhook', 'path-token'), botMessage(['text' => 'Open admin menu']), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])
+it('opens the inline menu again from the persistent launcher without reinstalling it', function (string $label) {
+    $this->postJson(route('telegram.webhook', 'path-token'), botMessage(['text' => $label]), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])
         ->assertOk();
 
     Http::assertSentCount(1);
-    expect(sentTexts())->toBe(['<b>Kharidai Admin</b>']);
-});
+    expect(sentTexts()[0])->toStartWith('🏪 <b>Kharidai Admin</b>');
+})->with([
+    'current label' => '🏠 Admin menu',
+    'label on keyboards installed before the icon' => 'Open admin menu',
+]);
 
 it('prompts for a name when Find is picked from the Telegram command list', function () {
     $webhook = route('telegram.webhook', 'path-token');
@@ -322,7 +385,7 @@ it('prompts for a name when Find is picked from the Telegram command list', func
     $this->postJson($webhook, botMessage(['text' => '/find']), $headers)->assertOk();
 
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage')
-        && $request['text'] === 'Send part of a product name. Send /cancel to stop.'
+        && $request['text'] === "🔎 Send part of a product name.\n<i>Send /cancel to stop.</i>"
         && $request['reply_markup'] === ['force_reply' => true]);
 });
 
@@ -348,4 +411,88 @@ it('keeps paragraphs apart when previewing a product description', function () {
         ->assertOk();
 
     expect(implode("\n", sentTexts()))->toContain('First paragraph. Second &amp; last.');
+});
+
+it('shortens variant names that repeat the product title', function () {
+    $product = Product::factory()->create(['title' => 'Netflix']);
+    ProductVariant::factory()->for($product)->create(['name' => 'Netflix - 1 Month']);
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botMessage(['text' => "/product {$product->id}"]), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])
+        ->assertOk();
+
+    $reply = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'))->sole()[0];
+    expect($reply['text'])->toContain('🟢 1 Month ·')
+        ->and(array_column(array_merge(...$reply['reply_markup']['inline_keyboard']), 'text'))->toContain('🟢 1 Month');
+});
+
+/**
+ * The buttons of the last message the bot sent or redrew, by label.
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function lastButtons(): array
+{
+    $reply = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage') || str_ends_with($request->url(), '/editMessageText'))->last()[0];
+
+    return array_column(array_merge(...($reply['reply_markup']['inline_keyboard'] ?? [])), null, 'text');
+}
+
+it('edits a new import item and adds it to the catalog from the bot', function () {
+    $item = ImportBatchItem::factory()->create();
+    $webhook = route('telegram.webhook', 'path-token');
+    $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
+
+    $this->postJson($webhook, botMessage(['text' => '/batches']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(array_values(lastButtons())[0]['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(collect(lastButtons())->first(fn (array $button, string $text): bool => str_contains($text, $item->payload['name']))['callback_data']), $headers)->assertOk();
+    $itemButtons = lastButtons();
+
+    $this->postJson($webhook, botButton($itemButtons['✏️ Title']['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botMessage(['text' => 'Renamed Product']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['💱 Credit rate']['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botMessage(['text' => '100']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['✨ New product']['callback_data']), $headers)->assertOk();
+
+    expect($item->refresh())
+        ->payload->product->title->toBe('Renamed Product')
+        ->decision->toBe(ImportItemDecision::NewProduct)
+        ->and($item->pricing_override['manual_npr_per_credit'])->toBe('100');
+
+    $this->postJson($webhook, botButton(lastButtons()['🚀 Apply this item']['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['✅ Yes']['callback_data']), $headers)->assertOk();
+
+    expect(Product::query()->where('title', 'Renamed Product')->sole())->is_visible->toBeFalse()
+        ->and(collect(sentTexts())->last())->toStartWith('🚀 Applied to the catalog.');
+});
+
+it('links a new import item to a variant found by search', function () {
+    $item = ImportBatchItem::factory()->create(['suggested_variant_ids' => []]);
+    $variant = ProductVariant::factory()->for(Product::factory()->state(['title' => 'Spotify Premium']))->create();
+    $webhook = route('telegram.webhook', 'path-token');
+    $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
+    $open = app(CallbackStore::class)->button('Open', 'item.show', ['id' => $item->id])['callback_data'];
+
+    $this->postJson($webhook, botButton($open), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['🔗 Link variant']['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['🔎 Search']['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botMessage(['text' => 'spotify']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(array_values(lastButtons())[0]['callback_data']), $headers)->assertOk();
+
+    expect($item->refresh())
+        ->decision->toBe(ImportItemDecision::Link)
+        ->target_variant_id->toBe($variant->id);
+});
+
+it('does not offer adding a sold-out import item to the catalog', function () {
+    $item = ImportBatchItem::factory()->create();
+    $item->update(['payload' => [...$item->payload, 'in_stock' => false]]);
+    $webhook = route('telegram.webhook', 'path-token');
+    $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
+    $forged = app(CallbackStore::class)->button('New', 'item.decide', ['id' => $item->id, 'decision' => 'new_product'])['callback_data'];
+
+    $this->postJson($webhook, botButton($forged), $headers)->assertOk();
+
+    expect($item->refresh()->decision)->toBeNull()
+        ->and(array_keys(lastButtons()))->toContain('🔗 Link variant', '⏭ Skip')
+        ->not->toContain('✨ New product');
 });
