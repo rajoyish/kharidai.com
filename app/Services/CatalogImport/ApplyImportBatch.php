@@ -1,0 +1,386 @@
+<?php
+
+namespace App\Services\CatalogImport;
+
+use App\Enums\CatalogChangeSource;
+use App\Enums\ImportBatchStatus;
+use App\Enums\ImportItemDecision;
+use App\Enums\ImportItemKind;
+use App\Enums\ImportItemStatus;
+use App\Enums\ProductType;
+use App\Models\CatalogAuditLog;
+use App\Models\Category;
+use App\Models\ImportBatch;
+use App\Models\ImportBatchItem;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\SupplierOffer;
+use App\Models\User;
+use App\Services\Procurement\ActiveOfferSelector;
+use App\Services\Procurement\SupplierPricingRule;
+use App\Services\Procurement\VariantPriceHistory;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * Applies the decided items of an import batch to the catalog.
+ *
+ * - **Changed** and **missing** items update the linked offer's name, credits
+ *   and stock. Storefront text is never touched.
+ * - **New** items are linked to an existing variant, or become a new variant
+ *   or a new hidden product, priced by the supplier's pricing rule (or the
+ *   item's override). Purchase-only instructions become an unpublished guide.
+ *   Nothing is created from an item sold out at the supplier: it stays
+ *   pending until a later scan or upload sees it back in stock.
+ *   Plans of one new product share it: a new-product item whose proposed
+ *   title and type match a product this batch already created becomes
+ *   another variant of that product.
+ * - **Skipped** new items are remembered, so later scans stop raising them.
+ *
+ * Each item applies in its own transaction: one that fails, such as a
+ * supplier with no credit price yet, stays pending with its error and leaves
+ * the rest alone. The batch is done once no item is pending.
+ */
+class ApplyImportBatch
+{
+    /**
+     * Product signature => the variant a new-product item of the running batch
+     * created, so later items with the same proposed product join it. Built
+     * once per run instead of re-reading every applied item for each one.
+     *
+     * @var array<string, int>|null
+     */
+    private ?array $variantsBySignature = null;
+
+    public function __construct(
+        private readonly ActiveOfferSelector $selector,
+        private readonly SupplierPricingRule $pricingRule,
+        private readonly VariantPriceHistory $priceHistory,
+    ) {}
+
+    /**
+     * Apply every pending item that has a decision, or only the given items.
+     *
+     * @param  list<int>|null  $itemIds  Limit the run to these items of the batch.
+     * @return array{applied: int, skipped: int, failed: int, undecided: int}
+     */
+    public function apply(ImportBatch $batch, User $admin, ?array $itemIds = null): array
+    {
+        $counts = ['applied' => 0, 'skipped' => 0, 'failed' => 0, 'undecided' => 0];
+
+        if (! $batch->isPending()) {
+            return $counts;
+        }
+
+        $batch->loadMissing('supplier');
+        $this->variantsBySignature = null;
+
+        $items = $batch->items()
+            ->where('status', ImportItemStatus::Pending)
+            ->when($itemIds !== null, fn ($query) => $query->whereKey($itemIds))
+            ->orderBy('id')
+            ->get();
+
+        foreach ($items as $item) {
+            if ($item->decision === null) {
+                $counts['undecided']++;
+
+                continue;
+            }
+
+            $item->setRelation('batch', $batch);
+            $counts[$this->applyItem($item, $admin)]++;
+        }
+
+        $this->closeIfDone($batch, $admin);
+
+        return $counts;
+    }
+
+    /**
+     * Throw the batch away without changing the catalog.
+     */
+    public function reject(ImportBatch $batch, User $admin): void
+    {
+        if (! $batch->isPending()) {
+            return;
+        }
+
+        DB::transaction(function () use ($batch, $admin): void {
+            $batch->items()->where('status', ImportItemStatus::Pending)->update(['status' => ImportItemStatus::Skipped]);
+            $batch->update(['status' => ImportBatchStatus::Rejected, 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
+        });
+    }
+
+    /**
+     * @return 'applied'|'skipped'|'failed'
+     */
+    private function applyItem(ImportBatchItem $item, User $admin): string
+    {
+        try {
+            $variant = DB::transaction(fn (): ?ProductVariant => match ($item->decision) {
+                ImportItemDecision::Skip => $this->skip($item),
+                ImportItemDecision::Apply => $this->recordChange($item),
+                ImportItemDecision::Link => $this->link($item, $this->targetVariant($item), $admin),
+                ImportItemDecision::NewVariant => $this->link($item, $this->createVariant($this->assertInStock($item), $this->targetProduct($item), $admin), $admin),
+                ImportItemDecision::NewProduct => $this->link($item, $this->createVariant($this->assertInStock($item), $this->productCreatedByBatchFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
+                null => throw new RuntimeException('Choose what to do with this item.'),
+            });
+        } catch (RuntimeException $exception) {
+            // The column holds 255 characters; a longer message would fail the save.
+            $item->update(['error' => mb_substr($exception->getMessage(), 0, 255)]);
+
+            return 'failed';
+        }
+
+        if ($item->decision === ImportItemDecision::NewProduct && $variant !== null) {
+            $this->variantsBySignature[$this->proposedSignature($item)] ??= $variant->id;
+        }
+
+        $isSkip = $item->decision === ImportItemDecision::Skip;
+
+        $item->update([
+            'status' => $isSkip ? ImportItemStatus::Skipped : ImportItemStatus::Applied,
+            'target_variant_id' => $variant->id ?? $item->target_variant_id,
+            'error' => null,
+        ]);
+
+        if ($variant !== null) {
+            $this->selector->reselect($variant, CatalogChangeSource::ImportBatch, $admin);
+        }
+
+        return $isSkip ? 'skipped' : 'applied';
+    }
+
+    private function skip(ImportBatchItem $item): null
+    {
+        if ($item->kind === ImportItemKind::New) {
+            $this->offerFor($item)->fill(['ignored_at' => now()])->save();
+        }
+
+        return null;
+    }
+
+    /**
+     * A changed or missing item: the linked offer follows the supplier.
+     */
+    private function recordChange(ImportBatchItem $item): ?ProductVariant
+    {
+        $offer = SupplierOffer::query()
+            ->where('supplier_id', $item->batch->supplier_id)
+            ->where('supplier_item_key', $item->supplier_item_key)
+            ->first();
+
+        if ($offer === null) {
+            throw new RuntimeException('The supplier offer no longer exists.');
+        }
+
+        $payload = $item->payload;
+        $offer->fill([
+            'supplier_item_name' => $payload['name'],
+            'cost_credits' => $payload['cost_credits'],
+            'in_stock' => (bool) $payload['in_stock'],
+        ]);
+
+        if ($offer->isDirty()) {
+            $offer->last_changed_at = now();
+            $offer->save();
+        }
+
+        return ProductVariant::query()->find($offer->product_variant_id);
+    }
+
+    private function link(ImportBatchItem $item, ProductVariant $variant, User $admin): ProductVariant
+    {
+        $offer = $this->offerFor($item);
+
+        $hasOtherOfferFromSupplier = SupplierOffer::query()
+            ->where('product_variant_id', $variant->id)
+            ->where('supplier_id', $item->batch->supplier_id)
+            ->when($offer->exists, fn ($query) => $query->whereKeyNot($offer->id))
+            ->exists();
+
+        if ($hasOtherOfferFromSupplier) {
+            throw new RuntimeException('That variant already has an offer from this supplier.');
+        }
+
+        $offer->fill(['product_variant_id' => $variant->id, 'ignored_at' => null])->save();
+        CatalogAuditLog::record($variant, 'offer_linked', CatalogChangeSource::ImportBatch, $admin, null, [
+            'supplier_offer_id' => $offer->id,
+            'supplier_item_name' => $offer->supplier_item_name,
+        ]);
+
+        return $variant;
+    }
+
+    private function createProduct(ImportBatchItem $item, User $admin): Product
+    {
+        $proposed = $item->payload['product'] ?? [];
+        $type = ProductType::tryFrom((string) ($proposed['type'] ?? '')) ?? ProductType::Digital;
+
+        $product = Product::create([
+            'type' => $type,
+            'title' => (string) ($proposed['title'] ?? $item->payload['name']),
+            'description' => PlainTextHtml::from($proposed['description'] ?? null),
+            'seo_title' => $proposed['seo_title'] ?? null,
+            'seo_description' => $proposed['seo_description'] ?? null,
+            'is_visible' => false,
+            'in_stock' => true,
+        ]);
+
+        $categorySlugs = $proposed['category_slugs'] ?? [];
+
+        if ($categorySlugs !== []) {
+            $categories = Category::query()->whereIn('slug', $categorySlugs)->get(['id', 'slug', 'type']);
+            $compatible = $categories->filter(fn (Category $category): bool => $category->type === null || $category->type === $type);
+            $unavailable = array_diff($categorySlugs, $compatible->pluck('slug')->all());
+
+            if ($unavailable !== []) {
+                throw new RuntimeException('Categories missing or incompatible with this product type: '.implode(', ', $unavailable).'.');
+            }
+
+            $product->categories()->sync($compatible->modelKeys());
+        }
+
+        CatalogAuditLog::record($product, 'product_created', CatalogChangeSource::ImportBatch, $admin, null, ['title' => $product->title, 'is_visible' => false]);
+
+        return $product;
+    }
+
+    /**
+     * A variant priced by the supplier's rule, with an unpublished guide when
+     * the item carries purchase-only instructions.
+     */
+    private function createVariant(ImportBatchItem $item, Product $product, User $admin): ProductVariant
+    {
+        $proposed = $item->payload['variant'] ?? [];
+        $supplier = $item->batch->supplier;
+        $input = $this->pricingRule->quoteInput($supplier, (string) $item->payload['cost_credits'], $item->pricing_override ?? []);
+        $isDigital = $product->type === ProductType::Digital;
+
+        // Like the admin variant form: validity and members-only text are digital-only.
+        $created = $this->priceHistory->createFromQuote($product, [
+            'name' => (string) ($proposed['name'] ?? $item->payload['name']),
+            'validity_months' => $isDigital ? ($proposed['validity_months'] ?? null) : null,
+            'details' => $proposed['details'] ?? null,
+            'hidden_description' => $isDigital ? PlainTextHtml::from($proposed['hidden_description'] ?? null) : null,
+            'in_stock' => (bool) $item->payload['in_stock'],
+        ], $input, $admin);
+
+        if ($created === null) {
+            throw new RuntimeException("{$supplier->name} has no credit price yet. Add a top-up, or set a manual credit rate for this item.");
+        }
+
+        $guide = $item->payload['guide'] ?? null;
+
+        if (is_array($guide) && filled($guide['content'] ?? null) && $product->type->supportsGuides()) {
+            $product->guides()->create([
+                'title' => (string) ($guide['title'] ?? 'How to use'),
+                'content' => PlainTextHtml::from((string) $guide['content']),
+                'is_published' => false,
+                'sort_order' => $product->guides()->count(),
+            ])->syncEmbeddedMedia();
+        }
+
+        CatalogAuditLog::record($created['variant'], 'variant_created', CatalogChangeSource::ImportBatch, $admin, null, [
+            'name' => $created['variant']->name,
+            'price_npr' => $created['variant']->price_npr,
+        ]);
+
+        return $created['variant'];
+    }
+
+    /**
+     * Only an item the supplier has in stock may add a product or a variant.
+     */
+    private function assertInStock(ImportBatchItem $item): ImportBatchItem
+    {
+        if (! (bool) ($item->payload['in_stock'] ?? false)) {
+            throw new RuntimeException('Sold out at the supplier. It can be added once a scan or upload shows it back in stock.');
+        }
+
+        return $item;
+    }
+
+    /**
+     * The product an earlier new-product item of this batch created for the
+     * same proposed title and type, if it still exists.
+     */
+    private function productCreatedByBatchFor(ImportBatchItem $item): ?Product
+    {
+        if ($this->variantsBySignature === null) {
+            $this->variantsBySignature = [];
+
+            $item->batch->items()
+                ->where('status', ImportItemStatus::Applied)
+                ->where('decision', ImportItemDecision::NewProduct)
+                ->whereNotNull('target_variant_id')
+                ->orderBy('id')
+                ->get(['id', 'payload', 'target_variant_id'])
+                ->each(function (ImportBatchItem $sibling): void {
+                    $this->variantsBySignature[$this->proposedSignature($sibling)] ??= (int) $sibling->target_variant_id;
+                });
+        }
+
+        $signature = $this->proposedSignature($item);
+        $variantId = $this->variantsBySignature[$signature] ?? null;
+        $product = $variantId === null ? null : ProductVariant::query()->with('product')->find($variantId)?->product;
+
+        // Deleted since: let the product this item creates take its place.
+        if ($product === null) {
+            unset($this->variantsBySignature[$signature]);
+        }
+
+        return $product;
+    }
+
+    private function proposedSignature(ImportBatchItem $item): string
+    {
+        return $this->productSignature($item->payload['product']['title'] ?? $item->payload['name'], $item->payload['product']['type'] ?? null);
+    }
+
+    private function productSignature(mixed $title, mixed $type): string
+    {
+        $type = ProductType::tryFrom((string) $type) ?? ProductType::Digital;
+
+        return $type->value.'|'.mb_strtolower(trim((string) $title));
+    }
+
+    private function targetVariant(ImportBatchItem $item): ProductVariant
+    {
+        return ProductVariant::query()->find($item->target_variant_id)
+            ?? throw new RuntimeException('Choose the variant to link this item to.');
+    }
+
+    private function targetProduct(ImportBatchItem $item): Product
+    {
+        return Product::query()->find($item->target_product_id)
+            ?? throw new RuntimeException('Choose the product to add this variant to.');
+    }
+
+    /**
+     * The supplier's offer for this item, built unlinked if it is new.
+     */
+    private function offerFor(ImportBatchItem $item): SupplierOffer
+    {
+        return SupplierOffer::query()->firstOrNew(
+            ['supplier_id' => $item->batch->supplier_id, 'supplier_item_key' => $item->supplier_item_key],
+            [
+                'supplier_item_name' => $item->payload['name'],
+                'cost_credits' => $item->payload['cost_credits'],
+                'in_stock' => (bool) $item->payload['in_stock'],
+                'last_seen_at' => now(),
+                'last_changed_at' => now(),
+            ],
+        );
+    }
+
+    private function closeIfDone(ImportBatch $batch, User $admin): void
+    {
+        if ($batch->items()->where('status', ImportItemStatus::Pending)->exists()) {
+            return;
+        }
+
+        $batch->update(['status' => ImportBatchStatus::Applied, 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
+    }
+}

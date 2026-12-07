@@ -6,10 +6,13 @@ import { destroy as destroyTopUp } from '@/actions/App/Http/Controllers/Admin/Wa
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PagePanel } from '@/components/page-panel';
 import { PersonalPurchaseDialog } from '@/components/procurement/personal-purchase-dialog';
+import type { Option } from '@/components/procurement/price-calculator';
 import { PurchasesTable } from '@/components/procurement/purchases-table';
 import type { Purchase } from '@/components/procurement/purchases-table';
 import { ShopLink } from '@/components/procurement/shop-link';
 import { Stat } from '@/components/procurement/stat';
+import { SupplierAutomationCard } from '@/components/procurement/supplier-automation-card';
+import type { SupplierAutomation } from '@/components/procurement/supplier-automation-card';
 import { SupplierFormDialog } from '@/components/procurement/supplier-form-dialog';
 import type {
     PlatformOption,
@@ -48,11 +51,17 @@ export default function SupplierShow({
     topUps,
     purchases,
     platforms,
+    automation,
+    costBases,
+    roundings,
 }: {
     supplier: SupplierSummary;
     topUps: TopUp[];
     purchases: Purchase[];
     platforms: PlatformOption[];
+    automation: SupplierAutomation;
+    costBases: Option[];
+    roundings: Option[];
 }) {
     const [editingSupplier, setEditingSupplier] = useState(false);
     const [topUpDialog, setTopUpDialog] = useState<TopUp | null | undefined>(
@@ -310,6 +319,13 @@ export default function SupplierShow({
                             />
                         </CardContent>
                     </Card>
+
+                    <SupplierAutomationCard
+                        supplierId={supplier.id}
+                        automation={automation}
+                        costBases={costBases}
+                        roundings={roundings}
+                    />
                 </div>
             </PagePanel>
 

@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
+use App\Models\SupplierOffer;
 use App\Models\VariantPriceSnapshot;
 use App\Models\WalletPurchase;
 use App\Services\Procurement\PriceCalculator;
@@ -105,11 +106,42 @@ class VariantPricingController extends Controller
                 'current_cost_npr' => round($currentCost + ($lastCalculation?->extra_cost_npr ?? 0), 2),
                 'recorded_cost_npr' => $variant->purchase_price_npr,
             ],
+            'offers' => $this->offerRows($variant),
             'snapshots' => $snapshots,
             'purchases' => $purchases,
             'chart' => $this->chartSeries($variant),
             ...self::calculatorOptions(),
         ]);
+    }
+
+    /**
+     * Every supplier's offer for the variant, cheapest first, flagged with
+     * the one the variant buys from and the one an admin pinned.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function offerRows(ProductVariant $variant): array
+    {
+        return array_values($variant->supplierOffers()
+            ->with('supplier:id,name')
+            ->orderBy('cost_credits')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (SupplierOffer $offer): array => [
+                'id' => $offer->id,
+                'supplier_id' => $offer->supplier_id,
+                'supplier_name' => $offer->supplier->name,
+                'supplier_item_name' => $offer->supplier_item_name,
+                'cost_credits' => $offer->cost_credits,
+                'in_stock' => $offer->in_stock,
+                'is_pinned' => $offer->id === $variant->pinned_supplier_offer_id,
+                'is_active' => $variant->pinned_supplier_offer_id !== null
+                    ? $offer->id === $variant->pinned_supplier_offer_id
+                    : $offer->in_stock && $offer->supplier_id === $variant->supplier_id
+                        && $offer->cost_credits === $variant->supplier_cost_credits,
+                'last_seen_at' => $offer->last_seen_at?->toIso8601String(),
+            ])
+            ->all());
     }
 
     /**

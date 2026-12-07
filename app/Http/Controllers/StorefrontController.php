@@ -208,7 +208,7 @@ class StorefrontController extends Controller
 
     public function show(Product $product): Response
     {
-        if (! $product->in_stock || ! $product->is_visible) {
+        if (! $product->isPurchasable()) {
             abort(404);
         }
 
@@ -262,6 +262,8 @@ class StorefrontController extends Controller
             ? null
             : $product->variants()
                 ->where('show_pricing', true)
+                // A sold-out option cannot be bought, so it cannot set "Starting at".
+                ->where('in_stock', true)
                 ->orderBy('price_npr')
                 ->first()?->price_npr;
 
@@ -378,10 +380,9 @@ class StorefrontController extends Controller
             ->select(self::PRODUCT_CARD_COLUMNS)
             ->whereDoesntHave('categories')
             ->ofType($type)
-            ->visible()
-            ->where('in_stock', true)
+            ->listable()
             ->withCount('variants')
-            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)], 'price_npr')
+            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)->where('in_stock', true)], 'price_npr')
             ->when($search, fn (Builder $query) => $this->searchProductQuery($query, $search))
             ->latest()
             ->get();
@@ -412,26 +413,28 @@ class StorefrontController extends Controller
      */
     private function storefrontCategoryNavigation(?ProductType $type = null): Collection
     {
+        $listable = fn (Builder $query): Builder => Product::whereListable($query);
+
         return Category::query()
             ->whereNull('parent_id')
             ->when($type, fn ($query) => $query->where('type', $type))
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->where(function (Builder $query) {
-                $query->whereHas('products', fn (Builder $q) => $q->where('in_stock', true)->where('is_visible', true))
-                    ->orWhereHas('children.products', fn (Builder $q) => $q->where('in_stock', true)->where('is_visible', true));
+            ->where(function (Builder $query) use ($listable) {
+                $query->whereHas('products', $listable)
+                    ->orWhereHas('children.products', $listable);
             })
             ->with([
-                'children' => function ($q) use ($type) {
+                'children' => function ($q) use ($type, $listable) {
                     $q->when($type, fn ($inner) => $inner->where('type', $type))
                         ->orderBy('sort_order')
                         ->orderBy('name')
-                        ->whereHas('products', fn (Builder $q) => $q->where('in_stock', true)->where('is_visible', true))
-                        ->withCount(['products as product_count' => fn (Builder $q) => $q->where('in_stock', true)->where('is_visible', true)]);
+                        ->whereHas('products', $listable)
+                        ->withCount(['products as product_count' => $listable]);
                 },
             ])
             ->withCount([
-                'products as product_count' => fn (Builder $query): Builder => $query->where('in_stock', true)->where('is_visible', true),
+                'products as product_count' => $listable,
             ])
             ->get(['id', 'name', 'slug', 'parent_id', 'sort_order'])
             ->map(fn (Category $category): array => [
@@ -457,11 +460,10 @@ class StorefrontController extends Controller
         $query
             ->select(self::PRODUCT_CARD_COLUMNS)
             ->when($type, fn ($inner) => $inner->where('type', $type))
-            ->where('in_stock', true)
-            ->where('is_visible', true)
+            ->listable()
             ->when($search, fn ($inner) => $this->searchProductQuery($inner, $search))
             ->withCount('variants')
-            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)], 'price_npr')
+            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)->where('in_stock', true)], 'price_npr')
             ->latest();
 
         return $query;

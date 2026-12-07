@@ -1,8 +1,10 @@
 <?php
 
 use App\Enums\ProductType;
+use App\Http\Controllers\Admin\CatalogAuditLogController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\ImportBatchController;
 use App\Http\Controllers\Admin\MenuController;
 use App\Http\Controllers\Admin\NewsletterController;
 use App\Http\Controllers\Admin\NoticeController as AdminNoticeController;
@@ -17,7 +19,9 @@ use App\Http\Controllers\Admin\ProductVariantController;
 use App\Http\Controllers\Admin\ServiceEngagementController;
 use App\Http\Controllers\Admin\ShippingController;
 use App\Http\Controllers\Admin\SubscriptionController as AdminSubscriptionController;
+use App\Http\Controllers\Admin\SupplierAutomationController;
 use App\Http\Controllers\Admin\SupplierController;
+use App\Http\Controllers\Admin\SupplierOfferController;
 use App\Http\Controllers\Admin\TitheController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VariantPricingController;
@@ -171,11 +175,32 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
         Route::post('products/{product}/variants/{variant}/pricing/quote', [VariantPricingController::class, 'quote'])->name('products.variants.pricing.quote');
         Route::post('products/{product}/variants/{variant}/pricing', [VariantPricingController::class, 'apply'])->name('products.variants.pricing.apply');
         Route::patch('products/{product}/variants/{variant}/supplier', [VariantPricingController::class, 'assignSupplier'])->name('products.variants.supplier.update');
+
+        // Each supplier's offer for the variant; the cheapest in stock is bought from unless one is pinned.
+        Route::post('products/{product}/variants/{variant}/offers', [SupplierOfferController::class, 'store'])->name('products.variants.offers.store');
+        Route::patch('products/{product}/variants/{variant}/offers/{supplierOffer}', [SupplierOfferController::class, 'update'])->name('products.variants.offers.update');
+        Route::delete('products/{product}/variants/{variant}/offers/{supplierOffer}', [SupplierOfferController::class, 'destroy'])->name('products.variants.offers.destroy');
+        Route::put('products/{product}/variants/{variant}/offers/{supplierOffer}/pin', [SupplierOfferController::class, 'pin'])->name('products.variants.offers.pin');
+        Route::delete('products/{product}/variants/{variant}/pin', [SupplierOfferController::class, 'unpin'])->name('products.variants.offers.unpin');
     });
 
     // Suppliers and the prepaid wallet each holds: top-ups are cost lots,
     // purchases draw them down oldest first.
     Route::resource('suppliers', SupplierController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
+    Route::patch('suppliers/{supplier}/automation', [SupplierAutomationController::class, 'update'])->name('suppliers.automation.update');
+    Route::post('suppliers/{supplier}/scan', [SupplierAutomationController::class, 'scanNow'])->name('suppliers.automation.scan');
+
+    // Supplier catalogs waiting for review: uploaded JSON, scans, forwarded messages.
+    Route::get('imports', [ImportBatchController::class, 'index'])->name('imports.index');
+    Route::post('imports', [ImportBatchController::class, 'store'])->name('imports.store');
+    Route::get('imports/{import}', [ImportBatchController::class, 'show'])->name('imports.show');
+    Route::post('imports/{import}/apply', [ImportBatchController::class, 'apply'])->name('imports.apply');
+    Route::post('imports/{import}/reject', [ImportBatchController::class, 'reject'])->name('imports.reject');
+    Route::patch('imports/{import}/items', [ImportBatchController::class, 'updateItems'])->name('imports.items.bulk-update');
+    Route::patch('imports/{import}/items/{item}', [ImportBatchController::class, 'updateItem'])->scopeBindings()->name('imports.items.update');
+
+    // Catalog changes made by automation and the admin bot.
+    Route::get('catalog-audit', [CatalogAuditLogController::class, 'index'])->name('catalog-audit.index');
     Route::resource('suppliers.top-ups', WalletTopUpController::class)->only(['store', 'update', 'destroy'])->scoped()->parameters(['top-ups' => 'topUp']);
     Route::resource('suppliers.purchases', WalletPurchaseController::class)->only(['store', 'destroy'])->scoped();
 

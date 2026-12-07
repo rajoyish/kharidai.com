@@ -124,6 +124,48 @@ it('shows the unavailable toast for a deleted product during add to cart', funct
     $this->assertDatabaseMissing('cart_items', ['product_variant_id' => $variant->id]);
 })->with(['before the request', 'after loading the variant']);
 
+it('refuses to add a price-on-request variant and sends the shopper back to the product', function (string $type) {
+    $user = User::factory()->create();
+    $variant = ProductVariant::factory()->for(Product::factory()->state(['type' => $type]))->create(['show_pricing' => false]);
+
+    $this->actingAs($user)
+        ->from(route('products.show', $variant->product))
+        ->post(route('cart.add'), ['product_variant_id' => $variant->id, 'quantity' => 1])
+        ->assertRedirect(route('products.show', $variant->product))
+        ->assertInertiaFlash('toast', ['type' => 'error', 'message' => 'This option is price on request. Message us to order it.']);
+
+    $this->assertDatabaseMissing('cart_items', ['product_variant_id' => $variant->id]);
+})->with(['digital', 'physical']);
+
+it('still lets a service with a hidden price be ordered', function () {
+    $user = User::factory()->create();
+    $variant = ProductVariant::factory()->for(Product::factory()->service())->create(['show_pricing' => false]);
+
+    $this->actingAs($user)
+        ->post(route('cart.add'), ['product_variant_id' => $variant->id, 'quantity' => 1])
+        ->assertRedirect(route('cart.index'));
+
+    $this->assertDatabaseHas('cart_items', ['product_variant_id' => $variant->id]);
+});
+
+it('holds back a cart line whose variant price was hidden after it was added', function () {
+    $user = User::factory()->create();
+    $cart = Cart::factory()->create(['user_id' => $user->id]);
+    $item = CartItem::factory()->create(['cart_id' => $cart->id]);
+    $item->productVariant->update(['show_pricing' => false]);
+
+    $this->actingAs($user)
+        ->get('/cart')
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('cart.items.0.is_available', false)
+            ->where('hasUnavailableItems', true),
+        );
+
+    $this->actingAs($user)
+        ->get(route('checkout.index'))
+        ->assertRedirect(route('cart.index'));
+});
+
 it('flags a cart line whose product went unavailable and holds back checkout', function () {
     $user = User::factory()->create();
     $cart = Cart::factory()->create(['user_id' => $user->id]);

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\MoneyNpr;
 use App\Casts\WalletCredits;
 use App\Enums\PriceSnapshotSource;
+use App\Enums\ProductType;
 use Database\Factories\ProductVariantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -21,9 +22,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $details
  * @property string|null $hidden_description
  * @property float $price_npr
+ * @property bool $in_stock
  * @property float $purchase_price_npr
  * @property int|null $supplier_id
  * @property string|null $supplier_cost_credits
+ * @property int|null $pinned_supplier_offer_id
  * @property bool $show_pricing
  * @property int|null $validity_months
  * @property list<string>|null $colors
@@ -36,11 +39,20 @@ use Illuminate\Support\Carbon;
  * @property Product $product
  * @property Supplier|null $supplier
  */
-#[Fillable(['product_id', 'name', 'details', 'hidden_description', 'price_npr', 'purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'show_pricing', 'validity_months', 'colors', 'sizes', 'weight_kg', 'ships_individually', 'advance_payment_percent'])]
+#[Fillable(['product_id', 'name', 'details', 'hidden_description', 'price_npr', 'in_stock', 'purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'show_pricing', 'validity_months', 'colors', 'sizes', 'weight_kg', 'ships_individually', 'advance_payment_percent'])]
 class ProductVariant extends Model
 {
     /** @use HasFactory<ProductVariantFactory> */
     use HasFactory;
+
+    /**
+     * Match the column default, so a variant built in memory is in stock.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'in_stock' => true,
+    ];
 
     /**
      * The wholesale cost is internal margin data that no storefront, cart, or
@@ -58,14 +70,29 @@ class ProductVariant extends Model
      *
      * @var list<string>
      */
-    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'hidden_description'];
+    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id', 'hidden_description'];
 
     /**
      * Every procurement field an admin screen opts back in to.
      *
      * @var list<string>
      */
-    public const PROCUREMENT_FIELDS = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits'];
+    public const PROCUREMENT_FIELDS = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id'];
+
+    /**
+     * Keep the product's `has_variant_in_stock` in step whenever a variant's
+     * stock changes, is added or is removed.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (ProductVariant $variant): void {
+            if ($variant->wasRecentlyCreated || $variant->wasChanged('in_stock')) {
+                Product::query()->whereKey($variant->product_id)->first()?->refreshVariantStock();
+            }
+        });
+
+        static::deleted(fn (ProductVariant $variant) => Product::query()->whereKey($variant->product_id)->first()?->refreshVariantStock());
+    }
 
     /**
      * @return array<string, string>
@@ -77,6 +104,7 @@ class ProductVariant extends Model
             'purchase_price_npr' => MoneyNpr::class,
             'supplier_cost_credits' => WalletCredits::class,
             'validity_months' => 'integer',
+            'in_stock' => 'boolean',
             'show_pricing' => 'boolean',
             'colors' => 'array',
             'sizes' => 'array',
@@ -100,6 +128,31 @@ class ProductVariant extends Model
     }
 
     /**
+     * Whether this variant can be bought now: it is in stock, its product is
+     * listed, and it has a price the shopper can see. Callers must load
+     * `product` with its `type`, and the variant's `show_pricing`.
+     */
+    public function isPurchasable(): bool
+    {
+        return $this->in_stock
+            && ! $this->isPriceOnRequest()
+            && $this->product?->isPurchasable() === true;
+    }
+
+    /**
+     * Whether the shopper must ask for this variant's price instead of buying
+     * it online: its price is hidden and it is not a service.
+     *
+     * A service is ordered first and priced once the work is scoped, so its
+     * hidden price is no bar to ordering. Any other variant with a hidden
+     * price would be charged an amount the shopper never saw.
+     */
+    public function isPriceOnRequest(): bool
+    {
+        return ! $this->show_pricing && $this->product?->type !== ProductType::Service;
+    }
+
+    /**
      * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
@@ -115,6 +168,27 @@ class ProductVariant extends Model
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
+    }
+
+    /**
+     * Every supplier's offer for this variant.
+     *
+     * @return HasMany<SupplierOffer, $this>
+     */
+    public function supplierOffers(): HasMany
+    {
+        return $this->hasMany(SupplierOffer::class);
+    }
+
+    /**
+     * The offer an admin pinned, which the automatic cheapest-offer choice
+     * never overrides.
+     *
+     * @return BelongsTo<SupplierOffer, $this>
+     */
+    public function pinnedSupplierOffer(): BelongsTo
+    {
+        return $this->belongsTo(SupplierOffer::class, 'pinned_supplier_offer_id');
     }
 
     /**

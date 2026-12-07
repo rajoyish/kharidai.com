@@ -13,6 +13,7 @@ import { agreeInvoice } from '@/actions/App/Http/Controllers/User/ServiceControl
 import { CopyButton } from '@/components/copy-button';
 import { DeliveryGuides } from '@/components/delivery-guides';
 import type { DeliveryGuide } from '@/components/delivery-guides';
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { LightboxImageLink } from '@/components/lightbox-image-link';
 import { PagePanel } from '@/components/page-panel';
 import { PaymentQrPanel } from '@/components/payment-qr-panel';
@@ -271,11 +272,20 @@ export default function OrderShow({ order }: { order: Order }) {
                                     >
                                         <div className="h-16 w-16 shrink-0 overflow-hidden rounded bg-muted">
                                             {item.product_variant.product
-                                                .image && (
+                                                .image ? (
                                                 <img
                                                     src={`/storage/${item.product_variant.product.image}`}
                                                     alt=""
                                                     className="h-full w-full object-cover"
+                                                />
+                                            ) : (
+                                                <ImagePlaceholder
+                                                    title={
+                                                        item.product_variant
+                                                            .product.title
+                                                    }
+                                                    show="initial"
+                                                    className="size-full text-2xl"
                                                 />
                                             )}
                                         </div>

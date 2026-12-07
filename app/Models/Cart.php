@@ -54,8 +54,8 @@ class Cart extends Model
     }
 
     /**
-     * Lines whose product was hidden, went out of stock or was deleted after it
-     * was added. Callers must eager load `items.productVariant.product`; a
+     * Lines whose variant or product was hidden, went out of stock or was
+     * deleted after it was added. Callers must eager load `items.productVariant.product`; a
      * variant or product removed between those eager load queries comes back
      * as a missing relation, which counts as unavailable.
      *
@@ -64,7 +64,7 @@ class Cart extends Model
     public function unavailableItems(): Collection
     {
         return $this->items->reject(
-            fn (CartItem $item): bool => $item->productVariant?->product?->isPurchasable() === true,
+            fn (CartItem $item): bool => $item->productVariant?->isPurchasable() === true,
         )->values();
     }
 

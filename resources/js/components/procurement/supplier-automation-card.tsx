@@ -1,0 +1,429 @@
+import { router, useForm } from '@inertiajs/react';
+import {
+    scanNow,
+    update as updateAutomation,
+} from '@/actions/App/Http/Controllers/Admin/SupplierAutomationController';
+import { FormField } from '@/components/procurement/form-field';
+import type { Option } from '@/components/procurement/price-calculator';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { SHOP_TIME_ZONE } from '@/lib/dates';
+
+export type SupplierAutomation = {
+    has_telegram_bot_username: boolean;
+    has_credentials: boolean;
+    has_scan_recipe: boolean;
+    scan_enabled: boolean;
+    default_cost_basis: string;
+    default_profit_mode: 'amount' | 'margin';
+    default_target_profit_npr: string | null;
+    default_target_margin_percent: string | null;
+    default_rounding: string;
+    shop_target_profit_npr: string;
+    shop_target_margin_percent: string;
+    scanner: {
+        last_scanned_at: string | null;
+        next_scan_at: string | null;
+        paused_until: string | null;
+        error_code: string | null;
+        error: string | null;
+        error_at: string | null;
+        blocked_reason: string | null;
+    };
+};
+
+const scanTime = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: SHOP_TIME_ZONE,
+});
+
+const formatScanTime = (value: string | null): string =>
+    value ? scanTime.format(new Date(value)) : 'never';
+
+/** How the last scan went, and a way to run one now. */
+function ScannerHealth({
+    supplierId,
+    automation,
+}: {
+    supplierId: number;
+    automation: SupplierAutomation;
+}) {
+    const { scanner } = automation;
+    const canScan =
+        automation.has_telegram_bot_username && automation.has_scan_recipe;
+
+    return (
+        <div className="mb-6 grid gap-2 rounded-lg border p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">Scanner</span>
+                    {scanner.error_code ? (
+                        <Badge variant="destructive">
+                            {scanner.error_code}
+                        </Badge>
+                    ) : scanner.last_scanned_at ? (
+                        <Badge variant="outline">Healthy</Badge>
+                    ) : (
+                        <Badge variant="outline">Not scanned yet</Badge>
+                    )}
+                    {!automation.scan_enabled && (
+                        <Badge variant="outline">Off</Badge>
+                    )}
+                </div>
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canScan}
+                    onClick={() =>
+                        router.post(
+                            scanNow.url(supplierId),
+                            {},
+                            { preserveScroll: true },
+                        )
+                    }
+                >
+                    Scan now
+                </Button>
+            </div>
+            <div className="text-muted-foreground">
+                Last scan {formatScanTime(scanner.last_scanned_at)} · next{' '}
+                {formatScanTime(scanner.next_scan_at)}
+                {scanner.paused_until &&
+                    ` · paused by Telegram until ${formatScanTime(scanner.paused_until)}`}
+            </div>
+            {scanner.error && (
+                <div className="text-destructive">
+                    {formatScanTime(scanner.error_at)}: {scanner.error}
+                </div>
+            )}
+            {scanner.blocked_reason && (
+                <div className="text-destructive">{scanner.blocked_reason}</div>
+            )}
+        </div>
+    );
+}
+
+type SecretField = 'telegram_bot_username' | 'credentials' | 'scan_recipe';
+
+/**
+ * The supplier's private bot details and the pricing rule imports use.
+ *
+ * The bot details are write-only: the page only knows whether each is set.
+ * Leaving a field blank keeps what is stored.
+ */
+export function SupplierAutomationCard({
+    supplierId,
+    automation,
+    costBases,
+    roundings,
+}: {
+    supplierId: number;
+    automation: SupplierAutomation;
+    costBases: Option[];
+    roundings: Option[];
+}) {
+    const form = useForm({
+        telegram_bot_username: '',
+        credentials: '',
+        scan_recipe: '',
+        clear: [] as SecretField[],
+        scan_enabled: automation.scan_enabled,
+        default_cost_basis: automation.default_cost_basis,
+        default_profit_mode: automation.default_profit_mode,
+        default_target_profit_npr: automation.default_target_profit_npr ?? '',
+        default_target_margin_percent:
+            automation.default_target_margin_percent ?? '',
+        default_rounding: automation.default_rounding,
+    });
+
+    const isSet: Record<SecretField, boolean> = {
+        telegram_bot_username: automation.has_telegram_bot_username,
+        credentials: automation.has_credentials,
+        scan_recipe: automation.has_scan_recipe,
+    };
+
+    const toggleClear = (field: SecretField, checked: boolean) =>
+        form.setData(
+            'clear',
+            checked
+                ? [...form.data.clear, field]
+                : form.data.clear.filter((item) => item !== field),
+        );
+
+    const secretHint = (field: SecretField) =>
+        isSet[field] ? (
+            <span className="flex items-center gap-3">
+                <Badge variant="outline">Set</Badge>
+                <span>Leave blank to keep it.</span>
+                <span className="flex items-center gap-1.5">
+                    <Checkbox
+                        id={`clear_${field}`}
+                        checked={form.data.clear.includes(field)}
+                        onCheckedChange={(checked) =>
+                            toggleClear(field, checked === true)
+                        }
+                    />
+                    <Label htmlFor={`clear_${field}`} className="text-xs">
+                        Clear
+                    </Label>
+                </span>
+            </span>
+        ) : (
+            'Not set.'
+        );
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Bot access &amp; pricing rule</CardTitle>
+                <CardDescription>
+                    Bot details are stored encrypted and never shown again after
+                    saving. The pricing rule quotes this supplier&rsquo;s
+                    imported variants.
+                </CardDescription>
+            </CardHeader>
+            <CardContent>
+                <ScannerHealth
+                    supplierId={supplierId}
+                    automation={automation}
+                />
+                <form
+                    className="grid gap-5 sm:grid-cols-2"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.patch(updateAutomation.url(supplierId), {
+                            preserveScroll: true,
+                            onSuccess: () =>
+                                form.reset(
+                                    'telegram_bot_username',
+                                    'credentials',
+                                    'scan_recipe',
+                                    'clear',
+                                ),
+                        });
+                    }}
+                >
+                    <FormField
+                        id="telegram_bot_username"
+                        label="Supplier bot username"
+                        hint={secretHint('telegram_bot_username')}
+                        error={form.errors.telegram_bot_username}
+                    >
+                        <Input
+                            id="telegram_bot_username"
+                            autoComplete="off"
+                            placeholder="@example_shop_bot"
+                            value={form.data.telegram_bot_username}
+                            onChange={(event) =>
+                                form.setData(
+                                    'telegram_bot_username',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </FormField>
+                    <FormField
+                        id="scan_enabled"
+                        label="Scan this supplier"
+                        hint="Takes effect once the scanner is set up."
+                    >
+                        <Switch
+                            id="scan_enabled"
+                            checked={form.data.scan_enabled}
+                            onCheckedChange={(checked) =>
+                                form.setData('scan_enabled', checked)
+                            }
+                            className="my-2"
+                        />
+                    </FormField>
+                    <FormField
+                        id="credentials"
+                        label="Login or API details"
+                        hint={secretHint('credentials')}
+                        error={form.errors.credentials}
+                        className="sm:col-span-2"
+                    >
+                        <Textarea
+                            id="credentials"
+                            autoComplete="off"
+                            rows={2}
+                            value={form.data.credentials}
+                            onChange={(event) =>
+                                form.setData('credentials', event.target.value)
+                            }
+                        />
+                    </FormField>
+                    <FormField
+                        id="scan_recipe"
+                        label="Scan recipe (JSON)"
+                        hint={secretHint('scan_recipe')}
+                        error={form.errors.scan_recipe}
+                        className="sm:col-span-2"
+                    >
+                        <Textarea
+                            id="scan_recipe"
+                            rows={4}
+                            className="font-mono text-xs"
+                            value={form.data.scan_recipe}
+                            onChange={(event) =>
+                                form.setData('scan_recipe', event.target.value)
+                            }
+                        />
+                    </FormField>
+
+                    <FormField
+                        id="default_cost_basis"
+                        label="Credit price"
+                        error={form.errors.default_cost_basis}
+                    >
+                        <Select
+                            value={form.data.default_cost_basis}
+                            onValueChange={(value) =>
+                                form.setData('default_cost_basis', value)
+                            }
+                        >
+                            <SelectTrigger id="default_cost_basis">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {costBases
+                                    .filter(
+                                        (option) => option.value !== 'manual',
+                                    )
+                                    .map((option) => (
+                                        <SelectItem
+                                            key={option.value}
+                                            value={option.value}
+                                        >
+                                            {option.label}
+                                        </SelectItem>
+                                    ))}
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                    <FormField
+                        id="default_rounding"
+                        label="Rounding"
+                        error={form.errors.default_rounding}
+                    >
+                        <Select
+                            value={form.data.default_rounding}
+                            onValueChange={(value) =>
+                                form.setData('default_rounding', value)
+                            }
+                        >
+                            <SelectTrigger id="default_rounding">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {roundings.map((option) => (
+                                    <SelectItem
+                                        key={option.value}
+                                        value={option.value}
+                                    >
+                                        {option.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                    <FormField id="default_profit_mode" label="Profit by">
+                        <Select
+                            value={form.data.default_profit_mode}
+                            onValueChange={(value) =>
+                                form.setData(
+                                    'default_profit_mode',
+                                    value as 'amount' | 'margin',
+                                )
+                            }
+                        >
+                            <SelectTrigger id="default_profit_mode">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="margin">
+                                    Margin (%)
+                                </SelectItem>
+                                <SelectItem value="amount">
+                                    Fixed amount (Rs.)
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                    {form.data.default_profit_mode === 'margin' ? (
+                        <FormField
+                            id="default_target_margin_percent"
+                            label="Target margin (%)"
+                            error={form.errors.default_target_margin_percent}
+                            hint={`Blank uses the shop default, ${automation.shop_target_margin_percent}%.`}
+                        >
+                            <Input
+                                id="default_target_margin_percent"
+                                inputMode="decimal"
+                                placeholder={
+                                    automation.shop_target_margin_percent
+                                }
+                                value={form.data.default_target_margin_percent}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'default_target_margin_percent',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </FormField>
+                    ) : (
+                        <FormField
+                            id="default_target_profit_npr"
+                            label="Target profit (Rs.)"
+                            error={form.errors.default_target_profit_npr}
+                            hint={`Blank uses the shop default, Rs. ${automation.shop_target_profit_npr}.`}
+                        >
+                            <Input
+                                id="default_target_profit_npr"
+                                inputMode="decimal"
+                                placeholder={automation.shop_target_profit_npr}
+                                value={form.data.default_target_profit_npr}
+                                onChange={(event) =>
+                                    form.setData(
+                                        'default_target_profit_npr',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </FormField>
+                    )}
+
+                    <div className="sm:col-span-2">
+                        <Button type="submit" disabled={form.processing}>
+                            Save settings
+                        </Button>
+                    </div>
+                </form>
+            </CardContent>
+        </Card>
+    );
+}

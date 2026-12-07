@@ -11,6 +11,7 @@ use App\Observers\OrderObserver;
 use App\Observers\ProductObserver;
 use App\Observers\ServiceEngagementObserver;
 use App\Services\Mail\QuotaAwareMailManager;
+use App\Services\Telegram\AdminBot\CatalogAlerts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\LazyLoadingViolationException;
@@ -74,6 +75,10 @@ class AppServiceProvider extends ServiceProvider
         // `event:cache` and stays obvious: without a listener Inertia's SSR
         // failures go nowhere and the site quietly serves an empty root.
         Event::listen(SsrRenderFailed::class, LogSsrRenderFailure::class);
+
+        // Supplier offer alerts for the admin Telegram bot. Subscribed here, and
+        // kept out of app/Listeners, so event discovery cannot add it twice.
+        Event::subscribe(CatalogAlerts::class);
     }
 
     /**

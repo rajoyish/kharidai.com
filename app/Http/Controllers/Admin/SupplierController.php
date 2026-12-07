@@ -99,6 +99,8 @@ class SupplierController extends Controller
             'topUps' => $topUps,
             'purchases' => $purchases,
             'platforms' => PurchasePlatform::options(),
+            'automation' => SupplierAutomationController::settings($supplier),
+            ...VariantPricingController::calculatorOptions(),
         ]);
     }
 

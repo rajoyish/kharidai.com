@@ -162,6 +162,19 @@ it('requires a fresh checkout when a variant price changes after the cart is rea
     'purchase price' => ['purchase_price_npr', 100.00, 60.01],
 ]);
 
+it('refuses the order when a variant price is switched off after the cart was checked', function () {
+    $variant = ProductVariant::factory()->create(['show_pricing' => true]);
+    $cart = Cart::factory()->for($this->user)->create();
+    CartItem::factory()->for($cart)->for($variant, 'productVariant')->create();
+
+    Event::listen(TransactionBeginning::class, fn () => $variant->update(['show_pricing' => false]));
+
+    $this->actingAs($this->user)->post(route('checkout.process'))
+        ->assertRedirect(route('cart.index'))
+        ->assertSessionHas('inertia.flash_data.toast.message', 'Some items in your cart are no longer available. Remove them to continue.');
+    $this->assertDatabaseCount('orders', 0);
+});
+
 it('refuses the order when a product goes out of stock after the cart was checked', function () {
     Notification::fake();
     Mail::fake();

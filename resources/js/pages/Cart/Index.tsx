@@ -3,6 +3,7 @@ import { Minus, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { process as processCheckout } from '@/actions/App/Http/Controllers/CheckoutController';
 import { FloatingContactActions } from '@/components/floating-contact-actions';
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { SeoHead } from '@/components/seo-head';
 import { Button } from '@/components/ui/button';
 import { formatNpr } from '@/lib/currency';
@@ -223,9 +224,14 @@ export default function CartIndex({
                                                     className="h-full w-full object-cover"
                                                 />
                                             ) : (
-                                                <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
-                                                    No image
-                                                </div>
+                                                <ImagePlaceholder
+                                                    title={
+                                                        item.product_variant
+                                                            .product.title
+                                                    }
+                                                    show="initial"
+                                                    className="size-full text-3xl"
+                                                />
                                             )}
                                         </div>
 

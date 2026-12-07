@@ -8,6 +8,7 @@ import {
     index as postsIndex,
 } from '@/actions/App/Http/Controllers/Admin/PostController';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { PagePanel } from '@/components/page-panel';
 import { SearchFilter } from '@/components/search-filter';
 import { SeoHead } from '@/components/seo-head';
@@ -115,11 +116,7 @@ export default function PostsIndex({
                                             className="h-10 w-10 rounded object-cover shadow-sm"
                                         />
                                     ) : (
-                                        <div className="flex h-10 w-10 items-center justify-center rounded bg-muted text-muted-foreground">
-                                            <span className="text-xs">
-                                                No img
-                                            </span>
-                                        </div>
+                                        <ImagePlaceholder className="h-10 w-10 rounded shadow-sm" />
                                     )}
                                 </TableCell>
                                 <TableCell className="max-w-50 font-medium md:max-w-75 lg:max-w-100">

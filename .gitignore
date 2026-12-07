@@ -37,3 +37,4 @@ yarn-error.log
 
 # Kiro AI settings are not used in this project.
 /.kiro
+/bootstrap/telegram-scanner

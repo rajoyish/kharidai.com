@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowUpRight } from 'lucide-react';
 
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { TruncatedText } from '@/components/truncated-text';
 import { Badge } from '@/components/ui/badge';
 import { formatNpr } from '@/lib/currency';
@@ -45,9 +46,10 @@ export function StorefrontProductCard({
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                     />
                 ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_top,var(--primary-surface),transparent_60%)] text-sm font-medium text-muted-foreground">
-                        No image
-                    </div>
+                    <ImagePlaceholder
+                        title={product.title}
+                        className="size-full text-3xl tracking-tight md:text-4xl"
+                    />
                 )}
             </div>
 
