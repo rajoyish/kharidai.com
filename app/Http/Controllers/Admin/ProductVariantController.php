@@ -150,6 +150,7 @@ class ProductVariantController extends Controller
             'price_npr' => [$requiresPrice ? 'required' : 'nullable', 'numeric', 'min:0'],
             'purchase_price_npr' => 'nullable|numeric|min:0',
             'show_pricing' => 'nullable|boolean',
+            'in_stock' => 'sometimes|boolean',
             'validity_months' => 'nullable|integer|min:1|max:120',
             'colors' => 'nullable|array',
             'colors.*' => 'nullable|string|max:255',

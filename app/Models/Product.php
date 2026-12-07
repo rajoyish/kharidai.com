@@ -26,6 +26,7 @@ use Illuminate\Support\Str;
  * @property string|null $seo_title
  * @property string|null $seo_description
  * @property bool $in_stock
+ * @property bool $has_variant_in_stock
  * @property bool $is_visible
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -37,6 +38,16 @@ class Product extends Model
 {
     /** @use HasFactory<ProductFactory> */
     use HasFactory;
+
+    /**
+     * Match the column default, so a product built in memory is stocked
+     * before it is saved and refreshed.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'has_variant_in_stock' => true,
+    ];
 
     protected static function booted(): void
     {
@@ -67,6 +78,7 @@ class Product extends Model
         return [
             'type' => ProductType::class,
             'in_stock' => 'boolean',
+            'has_variant_in_stock' => 'boolean',
             'is_visible' => 'boolean',
         ];
     }
@@ -83,13 +95,64 @@ class Product extends Model
     }
 
     /**
+     * Products a shopper can find and open: visible, not switched off by hand,
+     * and with at least one variant in stock (or no variants at all).
+     *
+     * This is the only definition of "listed". Use it wherever a storefront,
+     * navigation or sitemap query decides what to show.
+     *
+     * @param  Builder<Product>  $query
+     * @return Builder<Product>
+     */
+    public function scopeListable(Builder $query): Builder
+    {
+        return self::whereListable($query);
+    }
+
+    /**
+     * The `listable` constraint for a builder only statically known as a bare
+     * Eloquent builder, such as the one inside a `whereHas('products', ...)`
+     * closure, where the scope cannot be resolved.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    public static function whereListable(Builder $query): Builder
+    {
+        return $query->where('is_visible', true)
+            ->where('in_stock', true)
+            ->where('has_variant_in_stock', true);
+    }
+
+    /**
      * Whether the product can still be bought: listed on the storefront and in
      * stock. A cart line outlives these flags, so the cart and checkout ask
      * again rather than trusting what was true when it was added.
+     *
+     * `in_stock` is the admin's manual switch; `has_variant_in_stock` turns
+     * off on its own once every variant is out of stock.
      */
     public function isPurchasable(): bool
     {
-        return $this->is_visible && $this->in_stock;
+        return $this->is_visible && $this->in_stock && $this->has_variant_in_stock;
+    }
+
+    /**
+     * Recompute `has_variant_in_stock` from the variants. A product with no
+     * variants counts as stocked, so it behaves as it did before variants
+     * tracked stock.
+     */
+    public function refreshVariantStock(): void
+    {
+        $hasVariantInStock = ! $this->variants()->exists()
+            || $this->variants()->where('in_stock', true)->exists();
+
+        if ($this->has_variant_in_stock !== $hasVariantInStock) {
+            $this->has_variant_in_stock = $hasVariantInStock;
+            $this->save();
+        }
     }
 
     /**

@@ -28,8 +28,8 @@ class CartController extends Controller
         // which are dead weight in a payload the shopper waits on.
         $cart->load([
             'items:id,cart_id,product_variant_id,quantity,selected_options',
-            'items.productVariant:id,product_id,name,price_npr',
-            'items.productVariant.product:id,type,title,image,in_stock,is_visible',
+            'items.productVariant:id,product_id,name,price_npr,in_stock',
+            'items.productVariant.product:id,type,title,image,in_stock,has_variant_in_stock,is_visible',
         ]);
 
         // A deletion can cascade after the items query but before the eager loads.
@@ -50,7 +50,7 @@ class CartController extends Controller
                     'id' => $item->id,
                     'quantity' => $item->quantity,
                     'selected_options' => $item->selected_options,
-                    'is_available' => $item->productVariant->product->isPurchasable(),
+                    'is_available' => $item->productVariant->isPurchasable(),
                     'product_variant' => [
                         'id' => $item->productVariant->id,
                         'name' => $item->productVariant->name,
@@ -85,12 +85,12 @@ class CartController extends Controller
 
             // Keep the variant available for the foreign key until the cart line is saved.
             $variant = ProductVariant::query()
-                ->with('product:id,in_stock,is_visible')
+                ->with('product:id,in_stock,has_variant_in_stock,is_visible')
                 ->whereKey($validated['product_variant_id'])
                 ->sharedLock()
                 ->first();
 
-            if (! $variant?->product?->isPurchasable()) {
+            if (! $variant?->isPurchasable()) {
                 return false;
             }
 

@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\Supplier;
+use App\Services\Telegram\Scanner\ScanSupplier;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
+use Illuminate\Console\Command;
+
+/**
+ * Scans supplier bots for prices and stock.
+ *
+ * The scheduler runs `--due` every five minutes, which scans at most one
+ * supplier per run, the one waiting longest: a scan can take minutes, and
+ * shared hosting must never run several at once.
+ */
+#[Signature('suppliers:scan {supplier? : Supplier id} {--due : Scan the supplier most overdue, if any} {--dry-run : Show what the scan reads without changing anything}')]
+#[Description('Scan supplier Telegram bots for prices and stock.')]
+class ScanSuppliers extends Command
+{
+    public function handle(ScanSupplier $scanner): int
+    {
+        if ($this->option('due')) {
+            if ($scanner->blockedReason() !== null) {
+                return self::SUCCESS;
+            }
+
+            $supplier = $scanner->nextDue();
+
+            if ($supplier === null) {
+                return self::SUCCESS;
+            }
+        } else {
+            $supplier = Supplier::query()->find($this->argument('supplier'));
+
+            if ($supplier === null) {
+                $this->components->error('Pass a supplier id, or --due.');
+
+                return self::FAILURE;
+            }
+        }
+
+        $outcome = $scanner->scan($supplier, (bool) $this->option('dry-run'));
+
+        if (! $outcome['ok']) {
+            $this->components->error("{$supplier->name}: {$outcome['error_code']}: {$outcome['error']}");
+
+            return self::FAILURE;
+        }
+
+        if ($this->option('dry-run')) {
+            $this->table(['Key', 'Name', 'Credits', 'In stock'], array_map(fn (array $item): array => [$item['key'], $item['name'], $item['cost_credits'] ?? '—', $item['in_stock'] ? 'yes' : 'no'], $outcome['items']));
+
+            return self::SUCCESS;
+        }
+
+        $this->components->info(sprintf(
+            '%s: %d items read, %d changed, %d now out of stock%s.',
+            $supplier->name,
+            count($outcome['items']),
+            $outcome['updated'],
+            $outcome['out_of_stock'],
+            $outcome['batch_id'] !== null ? ", batch #{$outcome['batch_id']} to review" : '',
+        ));
+
+        return self::SUCCESS;
+    }
+}

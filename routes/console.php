@@ -55,3 +55,14 @@ Schedule::command('queue:alert-failed')
 Schedule::command('mail:prune-dispatches')
     ->dailyAt('03:10')
     ->withoutOverlapping(5);
+
+/*
+| Supplier scanner. Each run scans at most one supplier (the most overdue), so
+| a slow supplier bot cannot stack scans on shared hosting. runInBackground
+| keeps a multi-minute scan from holding up the rest of the minute's schedule;
+| the 10-minute lock outlasts the scanner's own 5-minute limit.
+*/
+Schedule::command('suppliers:scan', ['--due'])
+    ->everyFiveMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground();

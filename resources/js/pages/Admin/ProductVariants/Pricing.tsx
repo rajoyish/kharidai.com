@@ -39,6 +39,8 @@ import type {
     PlatformOption,
     SupplierSummary,
 } from '@/components/procurement/supplier-form-dialog';
+import { SupplierOffersCard } from '@/components/procurement/supplier-offers-card';
+import type { SupplierOffer } from '@/components/procurement/supplier-offers-card';
 import { SeoHead } from '@/components/seo-head';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -108,6 +110,7 @@ type Props = {
         current_cost_npr: number;
         recorded_cost_npr: number | null;
     } | null;
+    offers: SupplierOffer[];
     snapshots: Paginated<Snapshot>;
     purchases: Paginated<Purchase>;
     chart: {
@@ -173,6 +176,7 @@ export default function VariantPricing({
     platforms,
     defaults,
     costDrift,
+    offers,
     snapshots,
     purchases,
     chart,
@@ -221,6 +225,27 @@ export default function VariantPricing({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [suppliers]);
+
+    // Supplier offers can switch the variant's supplier on the server (an
+    // offer added, paused or pinned). Follow it, so the form never holds a
+    // stale supplier that "Save supplier" would write back.
+    const savedSupplier = `${variant.supplier_id}:${variant.supplier_cost_credits}`;
+    const lastSavedSupplier = useRef(savedSupplier);
+    useEffect(() => {
+        if (lastSavedSupplier.current === savedSupplier) {
+            return;
+        }
+
+        lastSavedSupplier.current = savedSupplier;
+        setData((current) => ({
+            ...current,
+            supplier_id: asInput(variant.supplier_id),
+            supplier_cost_credits: trimCredits(variant.supplier_cost_credits),
+        }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [savedSupplier]);
+
+    const hasOffers = offers.length > 0;
 
     const isSupplierChanged =
         data.supplier_id !== asInput(variant.supplier_id) ||
@@ -456,6 +481,7 @@ export default function VariantPricing({
                                         type="button"
                                         onClick={saveSupplier}
                                         disabled={
+                                            hasOffers ||
                                             !data.supplier_id ||
                                             !isSupplierChanged ||
                                             assignForm.processing
@@ -464,11 +490,13 @@ export default function VariantPricing({
                                         Save supplier
                                     </Button>
                                     <span className="text-xs text-muted-foreground">
-                                        {isSupplierChanged
-                                            ? 'Not saved yet.'
-                                            : variant.supplier_id
-                                              ? 'Saved for this product.'
-                                              : ''}
+                                        {hasOffers
+                                            ? 'Set by the supplier offers below.'
+                                            : isSupplierChanged
+                                              ? 'Not saved yet.'
+                                              : variant.supplier_id
+                                                ? 'Saved for this product.'
+                                                : ''}
                                     </span>
                                 </div>
                             </div>
@@ -598,6 +626,13 @@ export default function VariantPricing({
                             )}
                         </CardContent>
                     </Card>
+
+                    <SupplierOffersCard
+                        productSlug={product.slug}
+                        variantId={variant.id}
+                        offers={offers}
+                        suppliers={suppliers}
+                    />
 
                     <div className="grid gap-6 lg:grid-cols-5">
                         <Card className="lg:col-span-3">

@@ -33,6 +33,8 @@ import {
     UserRound,
     ChevronsDownUp,
     ChevronsUpDown,
+    History,
+    PackagePlus,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -57,7 +59,9 @@ import { home } from '@/routes';
 import { index as noticesIndex } from '@/routes/account/notices';
 import { index as servicesIndex } from '@/routes/account/services';
 import { dashboard as adminDashboard } from '@/routes/admin';
+import { index as adminCatalogAuditIndex } from '@/routes/admin/catalog-audit';
 import { index as adminCategoriesIndex } from '@/routes/admin/categories';
+import { index as adminImportsIndex } from '@/routes/admin/imports';
 import { index as adminMenusIndex } from '@/routes/admin/menus';
 import { index as adminNewslettersIndex } from '@/routes/admin/newsletters';
 import { index as adminNoticesIndex } from '@/routes/admin/notices';
@@ -218,6 +222,16 @@ const adminNavSections: NavSection[] = [
                 title: 'Suppliers',
                 href: adminSuppliersIndex(),
                 icon: Handshake,
+            },
+            {
+                title: 'Imports',
+                href: adminImportsIndex(),
+                icon: PackagePlus,
+            },
+            {
+                title: 'Catalog audit',
+                href: adminCatalogAuditIndex(),
+                icon: History,
             },
         ],
     },

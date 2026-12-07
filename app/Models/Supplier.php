@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\CostBasis;
+use App\Enums\PriceRounding;
 use App\Enums\PurchasePlatform;
+use Carbon\CarbonImmutable;
 use Database\Factories\SupplierFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,14 +30,39 @@ use Illuminate\Support\Carbon;
  * @property string|null $shop_url
  * @property string $voucher_currency
  * @property string|null $notes
+ * @property string|null $telegram_bot_username
+ * @property string|null $credentials
+ * @property array<string, mixed>|null $scan_recipe
+ * @property bool $scan_enabled
+ * @property CostBasis $default_cost_basis
+ * @property string $default_profit_mode
+ * @property string|null $default_target_profit_npr
+ * @property string|null $default_target_margin_percent
+ * @property PriceRounding $default_rounding
+ * @property CarbonImmutable|null $last_scanned_at
+ * @property CarbonImmutable|null $next_scan_at
+ * @property CarbonImmutable|null $scan_paused_until
+ * @property string|null $last_scan_error_code
+ * @property string|null $last_scan_error
+ * @property CarbonImmutable|null $last_scan_error_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'platform', 'contact', 'shop_url', 'voucher_currency', 'notes'])]
+#[Fillable(['name', 'platform', 'contact', 'shop_url', 'voucher_currency', 'notes', 'telegram_bot_username', 'credentials', 'scan_recipe', 'scan_enabled', 'default_cost_basis', 'default_profit_mode', 'default_target_profit_npr', 'default_target_margin_percent', 'default_rounding'])]
+#[Hidden(self::SECRET_FIELDS)]
 class Supplier extends Model
 {
     /** @use HasFactory<SupplierFactory> */
     use HasFactory;
+
+    /**
+     * Private details of the supplier's bot. Encrypted at rest, never
+     * serialized, and never sent to a page: admin screens only learn whether
+     * each one is set.
+     *
+     * @var list<string>
+     */
+    public const SECRET_FIELDS = ['telegram_bot_username', 'credentials', 'scan_recipe'];
 
     /**
      * @return array<string, string>
@@ -42,7 +71,35 @@ class Supplier extends Model
     {
         return [
             'platform' => PurchasePlatform::class,
+            'telegram_bot_username' => 'encrypted',
+            'credentials' => 'encrypted',
+            'scan_recipe' => 'encrypted:array',
+            'scan_enabled' => 'boolean',
+            'default_cost_basis' => CostBasis::class,
+            'default_target_profit_npr' => 'decimal:2',
+            'default_target_margin_percent' => 'decimal:2',
+            'default_rounding' => PriceRounding::class,
+            'last_scanned_at' => 'datetime',
+            'next_scan_at' => 'datetime',
+            'scan_paused_until' => 'datetime',
+            'last_scan_error_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return HasMany<SupplierOffer, $this>
+     */
+    public function offers(): HasMany
+    {
+        return $this->hasMany(SupplierOffer::class);
+    }
+
+    /**
+     * Whether the supplier's bot is set up well enough to scan.
+     */
+    public function isScannable(): bool
+    {
+        return $this->telegram_bot_username !== null && $this->scan_recipe !== null;
     }
 
     /**

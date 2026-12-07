@@ -1,0 +1,203 @@
+<?php
+
+use App\Enums\ImportBatchSource;
+use App\Enums\ImportItemKind;
+use App\Models\ImportBatch;
+use App\Models\ProductVariant;
+use App\Models\Supplier;
+use App\Models\SupplierOffer;
+use App\Models\User;
+use App\Services\Telegram\Scanner\ScannerSessionStore;
+use App\Services\Telegram\Scanner\ScanSupplier;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
+
+beforeEach(function () {
+    $this->storagePath = storage_path('framework/testing/telegram-'.uniqid());
+    config([
+        'telegram.scanner.api_id' => 12345,
+        'telegram.scanner.api_hash' => 'secret-api-hash',
+        'telegram.scanner.node_bin' => PHP_BINARY,
+        'telegram.scanner.script' => base_path('artisan'),
+        'telegram.scanner.storage_path' => $this->storagePath,
+        'telegram.bot.enabled' => true,
+        'telegram.bot.token' => 'bot-token',
+        'telegram.bot.webhook_secret' => 'hook-secret',
+        'telegram.bot.webhook_path_token' => 'path-token',
+        'telegram.admin.telegram_id' => 111,
+        'telegram.admin.website_user_id' => User::factory()->create(['is_admin' => true])->id,
+    ]);
+    app(ScannerSessionStore::class)->saveSession('stored-session');
+    Http::fake();
+});
+
+afterEach(fn () => File::deleteDirectory($this->storagePath));
+
+function scannableSupplier(): Supplier
+{
+    return Supplier::factory()->create([
+        'scan_enabled' => true,
+        'telegram_bot_username' => '@example_shop_bot',
+        'scan_recipe' => ['extract' => ['pattern' => '^(?<name>.+?) - (?<price>[\d.]+)', 'out_of_stock' => 'sold out']],
+    ]);
+}
+
+/**
+ * @param  list<array<string, mixed>>  $lines
+ */
+function fakeScanner(array $lines): void
+{
+    Process::fake(['*' => Process::result(output: implode("\n", array_map('json_encode', $lines)))]);
+}
+
+function botSaid(string $text): array
+{
+    return ['type' => 'result', 'messages' => [['id' => 1, 'text' => $text, 'buttons' => [], 'source_button' => null]], 'truncated' => false];
+}
+
+it('applies price and stock to linked offers and re-picks the supplier', function () {
+    $supplier = scannableSupplier();
+    $variant = ProductVariant::factory()->create(['supplier_id' => $supplier->id, 'supplier_cost_credits' => '2']);
+    SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => $variant->id, 'supplier_item_key' => 'name:netflix', 'supplier_item_name' => 'Netflix', 'cost_credits' => '2']);
+    fakeScanner([['type' => 'session', 'session' => 'refreshed-session'], botSaid('Netflix - 2.50')]);
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    expect($outcome['ok'])->toBeTrue()
+        ->and($outcome['updated'])->toBe(1)
+        ->and($variant->refresh()->supplier_cost_credits)->toBe('2.50000000')
+        ->and($supplier->refresh()->last_scanned_at)->not->toBeNull()
+        ->and($supplier->next_scan_at?->isFuture())->toBeTrue()
+        ->and(app(ScannerSessionStore::class)->session())->toBe('refreshed-session');
+});
+
+it('sends secrets to the scanner over stdin, never on the command line', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('Netflix - 2.50')]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    Process::assertRan(fn (PendingProcess $process): bool => ! str_contains(json_encode($process->command), 'secret-api-hash')
+        && ! str_contains(json_encode($process->command), 'stored-session')
+        && str_contains((string) $process->input, 'secret-api-hash')
+        && str_contains((string) $process->input, 'stored-session'));
+});
+
+it('raises items it has never seen in a batch for review', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('Spotify Family - 4')]);
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    $batch = ImportBatch::query()->with('items')->sole();
+    expect($outcome['batch_id'])->toBe($batch->id)
+        ->and($batch->source)->toBe(ImportBatchSource::Scan)
+        ->and($batch->items->sole()->kind)->toBe(ImportItemKind::New)
+        ->and(SupplierOffer::query()->sole()->product_variant_id)->toBeNull();
+});
+
+it('marks a linked item out of stock only after two full scans without it', function () {
+    $supplier = scannableSupplier();
+    $variant = ProductVariant::factory()->create();
+    $offer = SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => $variant->id, 'supplier_item_key' => 'name:netflix', 'in_stock' => true]);
+    fakeScanner([botSaid('Spotify - 4')]);
+
+    app(ScanSupplier::class)->scan($supplier);
+    expect($offer->refresh()->in_stock)->toBeTrue();
+
+    app(ScanSupplier::class)->scan($supplier);
+    expect($offer->refresh()->in_stock)->toBeFalse();
+});
+
+it('treats a recipe that reads nothing as broken, not as an empty catalog', function () {
+    $supplier = scannableSupplier();
+    $offer = SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => ProductVariant::factory(), 'in_stock' => true]);
+    fakeScanner([botSaid('Welcome! Our menu has moved.')]);
+
+    app(ScanSupplier::class)->scan($supplier);
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect($offer->refresh()->in_stock)->toBeTrue()
+        ->and($offer->missing_scan_count)->toBe(0)
+        ->and($supplier->refresh()->last_scan_error_code)->toBe('RECIPE_MISMATCH');
+    Http::assertSentCount(1);
+});
+
+it('pauses a supplier for as long as Telegram asks', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([['type' => 'error', 'code' => 'FLOOD_WAIT', 'seconds' => 600, 'message' => 'Wait.']]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    $supplier->refresh();
+    expect($supplier->scan_paused_until?->greaterThan(now()->addSeconds(600)))->toBeTrue()
+        ->and(app(ScanSupplier::class)->nextDue())->toBeNull();
+});
+
+it('switches scanning off and alerts when the session expires', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([['type' => 'error', 'code' => 'SESSION_INVALID', 'message' => 'Logged out.']]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect(app(ScanSupplier::class)->blockedReason())->toBe('The scanner session expired. Run `php artisan telegram:scanner-login`.');
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'SESSION_INVALID'));
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+    Process::assertRanTimes(fn (): bool => true, 1);
+});
+
+it('scans the most overdue supplier from the scheduler and skips ones not due', function () {
+    $due = scannableSupplier();
+    $notDue = scannableSupplier();
+    $notDue->forceFill(['next_scan_at' => now()->addHour()])->save();
+    fakeScanner([botSaid('Netflix - 2')]);
+
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    expect($due->refresh()->last_scanned_at)->not->toBeNull()
+        ->and($notDue->refresh()->last_scanned_at)->toBeNull();
+});
+
+it('changes nothing on a dry run', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('Netflix - 2')]);
+
+    $this->artisan('suppliers:scan', ['supplier' => $supplier->id, '--dry-run' => true])->assertSuccessful();
+
+    expect(SupplierOffer::query()->count())->toBe(0)
+        ->and($supplier->refresh()->last_scanned_at)->toBeNull();
+});
+
+it('refuses to log the scanner in without a terminal to ask for the code', function () {
+    $this->artisan('telegram:scanner-login', ['--no-interaction' => true])
+        ->expectsOutputToContain('run it in your own terminal')
+        ->assertFailed();
+});
+
+it('reads answers whose text holds emoji, as the scanner writes them unescaped', function () {
+    $supplier = scannableSupplier();
+    SupplierOffer::factory()->for($supplier)->create(['supplier_item_key' => 'name:✅ netflix', 'supplier_item_name' => '✅ Netflix', 'cost_credits' => '2']);
+    Process::fake(['*' => Process::result(output: json_encode(botSaid('✅ Netflix - 2.50'), JSON_UNESCAPED_UNICODE)."\n")]);
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    expect($outcome['ok'])->toBeTrue()
+        ->and(SupplierOffer::query()->sole()->cost_credits)->toBe('2.50000000');
+});
+
+it('marks a known offer out of stock from a priceless sold-out line, keeping its cost', function () {
+    $supplier = scannableSupplier();
+    $supplier->update(['scan_recipe' => ['extract' => ['pattern' => '^(?<name>.+?) - (?:(?<price>[\d.]+)|sold out)$', 'out_of_stock' => 'sold out']]]);
+    $offer = SupplierOffer::factory()->for($supplier)->create(['supplier_item_key' => 'name:netflix', 'supplier_item_name' => 'Netflix', 'cost_credits' => '2', 'in_stock' => true]);
+    fakeScanner([botSaid("Netflix - sold out\nSpotify - sold out\nCanva - 1.50")]);
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    expect($outcome['ok'])->toBeTrue()
+        ->and($offer->refresh()->in_stock)->toBeFalse()
+        ->and($offer->cost_credits)->toBe('2.00000000')
+        ->and(SupplierOffer::query()->where('supplier_item_key', 'name:spotify')->exists())->toBeFalse()
+        ->and(ImportBatch::query()->sole()->items()->pluck('supplier_item_key')->all())->toBe(['name:canva']);
+});

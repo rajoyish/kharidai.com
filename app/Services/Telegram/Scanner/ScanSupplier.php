@@ -1,0 +1,192 @@
+<?php
+
+namespace App\Services\Telegram\Scanner;
+
+use App\Enums\ImportBatchSource;
+use App\Models\Supplier;
+use App\Services\Telegram\AdminBot\AdminNotifier;
+use App\Services\Telegram\AdminBot\BotReply;
+use Carbon\CarbonInterface;
+
+/**
+ * Scans one supplier's bot and records the outcome on the supplier.
+ *
+ * Failures never touch the catalog. Each is kept on the supplier for the
+ * admin panel and sent to the admin bot, at most once per alert window:
+ *
+ * - FLOOD_WAIT pauses this supplier for as long as Telegram asked, plus a minute.
+ * - SESSION_INVALID and ACCOUNT_BANNED switch scanning off for every supplier
+ *   until someone logs the scanner account in again.
+ * - A recipe that reads no items counts as broken, never as an empty catalog,
+ *   so a supplier changing their bot's layout cannot mark everything sold out.
+ */
+class ScanSupplier
+{
+    public function __construct(
+        private readonly ScannerProcess $process,
+        private readonly ScannerSessionStore $sessions,
+        private readonly RecipeParser $parser,
+        private readonly ApplyScanObservations $observations,
+        private readonly AdminNotifier $notifier,
+    ) {}
+
+    /**
+     * Why no supplier can be scanned right now, or null when scanning works.
+     */
+    public function blockedReason(): ?string
+    {
+        if (blank(config('telegram.scanner.api_id')) || blank(config('telegram.scanner.api_hash'))) {
+            return 'TELEGRAM_API_ID and TELEGRAM_API_HASH are not set.';
+        }
+
+        if (($reason = $this->sessions->disabledReason()) !== null) {
+            return $reason;
+        }
+
+        if (! $this->sessions->hasSession()) {
+            return 'The scanner account is not logged in. Run `php artisan telegram:scanner-login`.';
+        }
+
+        return null;
+    }
+
+    /**
+     * The supplier that has waited longest for a scan, if any is due.
+     */
+    public function nextDue(): ?Supplier
+    {
+        return Supplier::query()
+            ->where('scan_enabled', true)
+            ->where(fn ($query) => $query->whereNull('next_scan_at')->orWhere('next_scan_at', '<=', now()))
+            ->where(fn ($query) => $query->whereNull('scan_paused_until')->orWhere('scan_paused_until', '<=', now()))
+            ->orderByRaw('next_scan_at is not null')
+            ->orderBy('next_scan_at')
+            ->get()
+            ->first(fn (Supplier $supplier): bool => $supplier->isScannable());
+    }
+
+    /**
+     * Ask for a scan at the next scheduler run.
+     *
+     * @return string|null Why the scan cannot run, or null when it is queued.
+     */
+    public function requestScan(Supplier $supplier): ?string
+    {
+        $reason = match (true) {
+            ! $supplier->isScannable() => 'Set the bot username and a scan recipe first.',
+            ! $supplier->scan_enabled => 'Switch on "Scan this supplier" first.',
+            $supplier->scan_paused_until?->isFuture() === true => 'Telegram paused scanning until '.$supplier->scan_paused_until->utc()->format('Y-m-d H:i').' UTC.',
+            default => $this->blockedReason(),
+        };
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        $supplier->forceFill(['next_scan_at' => now()])->save();
+
+        return null;
+    }
+
+    /**
+     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>, updated: int, out_of_stock: int, batch_id: int|null}
+     */
+    public function scan(Supplier $supplier, bool $dryRun = false): array
+    {
+        $outcome = ['ok' => false, 'error_code' => null, 'error' => null, 'items' => [], 'updated' => 0, 'out_of_stock' => 0, 'batch_id' => null];
+
+        if (! $supplier->isScannable()) {
+            return $this->fail($supplier, $outcome, 'NOT_CONFIGURED', 'Set the supplier bot username and a scan recipe first.', $dryRun);
+        }
+
+        if (($blocked = $this->blockedReason()) !== null) {
+            return [...$outcome, 'error_code' => 'SCANNER_OFF', 'error' => $blocked];
+        }
+
+        $recipe = (array) $supplier->scan_recipe;
+        $run = $this->process->run([
+            'mode' => 'collect',
+            'session' => $this->sessions->session(),
+            'bot_username' => $supplier->telegram_bot_username,
+            'recipe' => $recipe,
+            'limits' => [
+                'min_delay_ms' => (int) config('telegram.scanner.min_delay_ms'),
+                'max_delay_ms' => (int) config('telegram.scanner.max_delay_ms'),
+                'max_messages' => (int) config('telegram.scanner.max_messages'),
+                'reply_wait_ms' => (int) config('telegram.scanner.reply_wait_ms'),
+            ],
+        ]);
+
+        if (! $run['ok']) {
+            return $this->fail($supplier, $outcome, (string) $run['error_code'], (string) $run['error'], $dryRun, $run['seconds']);
+        }
+
+        $items = $this->parser->parse($recipe, (array) ($run['result']['messages'] ?? []));
+
+        if ($items === []) {
+            return $this->fail($supplier, $outcome, 'RECIPE_MISMATCH', 'The recipe read no items from '.count((array) ($run['result']['messages'] ?? [])).' message(s). The supplier bot may have changed.', $dryRun);
+        }
+
+        $outcome = [...$outcome, 'ok' => true, 'items' => $items];
+
+        if ($dryRun) {
+            return $outcome;
+        }
+
+        $isFullCatalog = ! ($run['result']['truncated'] ?? false);
+        $applied = $this->observations->apply($supplier, $items, $isFullCatalog, ImportBatchSource::Scan);
+
+        $supplier->forceFill([
+            'last_scanned_at' => now(),
+            'next_scan_at' => $this->nextScanAt(),
+            'last_scan_error_code' => null,
+            'last_scan_error' => null,
+            'last_scan_error_at' => null,
+        ])->save();
+
+        return [...$outcome, 'updated' => $applied['updated'], 'out_of_stock' => $applied['out_of_stock'], 'batch_id' => $applied['batch']?->id];
+    }
+
+    /**
+     * @param  array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>, updated: int, out_of_stock: int, batch_id: int|null}  $outcome
+     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>, updated: int, out_of_stock: int, batch_id: int|null}
+     */
+    private function fail(Supplier $supplier, array $outcome, string $code, string $message, bool $dryRun, ?int $waitSeconds = null): array
+    {
+        $outcome = [...$outcome, 'error_code' => $code, 'error' => $message];
+
+        if ($dryRun) {
+            return $outcome;
+        }
+
+        $supplier->forceFill([
+            'next_scan_at' => $this->nextScanAt(),
+            'scan_paused_until' => $code === 'FLOOD_WAIT' ? now()->addSeconds(($waitSeconds ?? 0) + 60) : $supplier->scan_paused_until,
+            'last_scan_error_code' => mb_substr($code, 0, 40),
+            'last_scan_error' => mb_substr($message, 0, 500),
+            'last_scan_error_at' => now(),
+        ])->save();
+
+        $isAccountProblem = in_array($code, ['SESSION_INVALID', 'ACCOUNT_BANNED'], true);
+
+        if ($isAccountProblem) {
+            $this->sessions->disable($code === 'ACCOUNT_BANNED'
+                ? 'The scanner account was banned or deactivated by Telegram. Scanning is off; log in with another account.'
+                : 'The scanner session expired. Run `php artisan telegram:scanner-login`.');
+        }
+
+        $this->notifier->send(
+            BotReply::text(($isAccountProblem ? '🚨 ' : '⚠️ ').'Scan of '.e($supplier->name).' failed ('.e($code).'): '.e($message)),
+            $isAccountProblem ? 'scanner:account:'.$code : 'scanner:'.$supplier->id.':'.$code,
+        );
+
+        return $outcome;
+    }
+
+    private function nextScanAt(): CarbonInterface
+    {
+        $jitter = (int) config('telegram.scanner.jitter_minutes');
+
+        return now()->addMinutes((int) config('telegram.scanner.interval_minutes') + random_int(-$jitter, $jitter));
+    }
+}

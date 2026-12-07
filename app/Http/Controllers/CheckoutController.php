@@ -263,7 +263,7 @@ class CheckoutController extends Controller
         $products = Product::query()
             ->whereKey($productIds)
             ->sharedLock()
-            ->get(['id', 'in_stock', 'is_visible']);
+            ->get(['id', 'in_stock', 'has_variant_in_stock', 'is_visible']);
 
         if ($products->count() !== $productIds->count() || ! $products->every(fn (Product $product): bool => $product->isPurchasable())) {
             return self::UNAVAILABLE_ITEMS_MESSAGE;
@@ -272,9 +272,9 @@ class CheckoutController extends Controller
         $lockedVariants = ProductVariant::query()
             ->whereKey($cartVariants->keys())
             ->sharedLock()
-            ->get(['id', 'price_npr', 'purchase_price_npr']);
+            ->get(['id', 'price_npr', 'purchase_price_npr', 'in_stock']);
 
-        if ($lockedVariants->count() !== $cartVariants->count()) {
+        if ($lockedVariants->count() !== $cartVariants->count() || $lockedVariants->contains(fn (ProductVariant $variant): bool => ! $variant->in_stock)) {
             return self::UNAVAILABLE_ITEMS_MESSAGE;
         }
 

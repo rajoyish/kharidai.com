@@ -222,7 +222,7 @@ trait BuildsSeoMetadata
     {
         $base = [
             'priceCurrency' => 'NPR',
-            'availability' => $product->in_stock
+            'availability' => $product->isPurchasable()
                 ? 'https://schema.org/InStock'
                 : 'https://schema.org/OutOfStock',
             'itemCondition' => 'https://schema.org/NewCondition',

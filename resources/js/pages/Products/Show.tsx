@@ -76,6 +76,8 @@ type Variant = {
     hidden_description?: string | null;
     /** How long a subscription bought on this variant lasts; null for none. */
     validity_months?: number | null;
+    /** Out-of-stock variants stay listed but cannot be added to the cart. */
+    in_stock?: boolean;
 };
 
 type ProductGallery = {
@@ -230,8 +232,11 @@ export default function Show({
     const { auth } = usePage<PageProps>().props;
     const variants = product.variants ?? [];
     const [selectedVariant, setSelectedVariant] = useState<Variant | null>(
-        variants.length > 0 ? variants[0] : null,
+        variants.find((variant) => variant.in_stock !== false) ??
+            variants[0] ??
+            null,
     );
+    const selectedVariantIsOutOfStock = selectedVariant?.in_stock === false;
     const [membersDialogOpen, setMembersDialogOpen] = useState(false);
     const [membersDialogVariant, setMembersDialogVariant] =
         useState<Variant | null>(null);
@@ -516,6 +521,12 @@ export default function Show({
                                                         {variant.name}
                                                     </span>
                                                     <div className="flex shrink-0 items-center gap-3">
+                                                        {variant.in_stock ===
+                                                            false && (
+                                                            <span className="inline-flex rounded-full bg-danger-surface px-2 py-0.5 text-xs font-semibold text-danger">
+                                                                Out of stock
+                                                            </span>
+                                                        )}
                                                         <ValidityBadge
                                                             months={
                                                                 variant.validity_months
@@ -623,14 +634,17 @@ export default function Show({
                                 disabled={
                                     processing ||
                                     !selectedVariant ||
+                                    selectedVariantIsOutOfStock ||
                                     !auth.user ||
                                     needsColor ||
                                     needsSize
                                 }
                             >
-                                {auth.user
-                                    ? 'Add to Cart'
-                                    : 'Log in to Add to Cart'}
+                                {selectedVariantIsOutOfStock
+                                    ? 'Out of stock'
+                                    : auth.user
+                                      ? 'Add to Cart'
+                                      : 'Log in to Add to Cart'}
                             </Button>
                             {!auth.user && (
                                 <p className="text-sm text-muted-foreground">

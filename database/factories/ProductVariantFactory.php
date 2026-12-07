@@ -27,4 +27,9 @@ class ProductVariantFactory extends Factory
             'validity_months' => null,
         ];
     }
+
+    public function outOfStock(): static
+    {
+        return $this->state(fn (array $attributes) => ['in_stock' => false]);
+    }
 }

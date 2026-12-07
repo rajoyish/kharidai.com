@@ -46,9 +46,20 @@ jobs:
         run: |
           npm ci
           npm run build:ssr
+          npm run build:scanner
 
       - name: Verify SSR Bundle Was Built
         run: test -f bootstrap/ssr/ssr.js || (echo "SSR bundle missing — the SSR server has nothing to run." && exit 1)
+
+      # The supplier scanner runs on the server's Node with no node_modules, so
+      # it must carry every dependency. Run it from an empty directory: an
+      # externalised import fails here instead of on the first scheduled scan.
+      - name: Verify Supplier Scanner Is Self-Contained
+        run: |
+          test -f bootstrap/telegram-scanner/scanner.cjs || (echo "Scanner bundle missing." && exit 1)
+          SCANCHECK="$(mktemp -d)"
+          cp bootstrap/telegram-scanner/scanner.cjs "$SCANCHECK/"
+          (cd "$SCANCHECK" && echo '{"mode":"ping"}' | node scanner.cjs | grep -q '"ok":true') || (echo "Scanner bundle does not run without node_modules." && exit 1)
 
       # 3. DEPLOYMENT STEPS REMAIN THE SAME
       - name: Setup SSH Key
@@ -126,6 +137,9 @@ jobs:
             mkdir -p storage/framework/sessions
             mkdir -p storage/framework/views
             mkdir -p storage/logs
+            # The supplier scanner's encrypted session lives here; owner-only.
+            mkdir -p storage/app/private/telegram
+            chmod 700 storage/app/private/telegram
 
             if [ ! -L public/storage ]; then
               rm -rf public/storage
@@ -141,6 +155,8 @@ jobs:
             php artisan view:cache
             php artisan event:cache
             php artisan queue:restart || true
+            # Re-registers the admin bot webhook; a no-op when the bot is off.
+            php artisan telegram:set-webhook || true
 
             # The SSR server is a long-lived Node process holding the previous
             # bundle in memory, so it has to be recycled or the site keeps

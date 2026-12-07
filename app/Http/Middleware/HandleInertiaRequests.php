@@ -12,6 +12,7 @@ use App\Models\Notice;
 use App\Models\Page;
 use App\Models\PaymentMethod;
 use App\Models\Post;
+use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -246,7 +247,7 @@ class HandleInertiaRequests extends Middleware
         $visibleIds = Category::query()
             ->whereHas(
                 'products',
-                fn (Builder $query) => $query->where('in_stock', true)->where('is_visible', true),
+                fn (Builder $query) => Product::whereListable($query),
             )
             ->pluck('id')
             ->flip();

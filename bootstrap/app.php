@@ -1,16 +1,19 @@
 <?php
 
+use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\CacheGuestPagesAtEdge;
 use App\Http\Middleware\EnsureUserIsNotBanned;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\IsAdmin;
 use App\Http\Middleware\UpdateLastActiveAt;
+use App\Http\Middleware\VerifyTelegramWebhook;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -18,6 +21,13 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
+        // Outside the `web` group: Telegram sends no cookies and needs no
+        // session or CSRF token. VerifyTelegramWebhook is the gate.
+        then: function (): void {
+            Route::post('telegram/webhook/{pathToken}', TelegramWebhookController::class)
+                ->middleware(['throttle:120,1', VerifyTelegramWebhook::class])
+                ->name('telegram.webhook');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state', 'sidebar_collapsed_sections']);

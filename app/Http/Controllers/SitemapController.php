@@ -59,8 +59,8 @@ class SitemapController extends Controller
 
     /**
      * Only products the detail page will actually serve. `StorefrontController@show`
-     * aborts with a 404 unless a product is both in stock *and* visible, so
-     * filtering on `in_stock` alone would advertise URLs that 404.
+     * aborts with a 404 unless a product is listable, so filtering on any one
+     * flag alone would advertise URLs that 404.
      *
      * @return Collection<int, string>
      */
@@ -68,8 +68,7 @@ class SitemapController extends Controller
     {
         return collect(
             Product::query()
-                ->where('in_stock', true)
-                ->visible()
+                ->listable()
                 ->select('id', 'slug', 'updated_at')
                 ->cursor()
         )->map(fn (Product $product): string => $this->url(
@@ -88,7 +87,7 @@ class SitemapController extends Controller
      */
     private function categoryUrls(): Collection
     {
-        $listable = fn (Builder $query): Builder => $query->where('in_stock', true)->where('is_visible', true);
+        $listable = fn (Builder $query): Builder => Product::whereListable($query);
 
         return Category::query()
             ->where(function (Builder $query) use ($listable): void {
