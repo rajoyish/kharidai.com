@@ -9,7 +9,6 @@ use App\Enums\ImportItemKind;
 use App\Enums\ImportItemStatus;
 use App\Enums\ProductType;
 use App\Models\CatalogAuditLog;
-use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\ImportBatchItem;
 use App\Models\Product;
@@ -56,6 +55,7 @@ class ApplyImportBatch
         private readonly ActiveOfferSelector $selector,
         private readonly SupplierPricingRule $pricingRule,
         private readonly VariantPriceHistory $priceHistory,
+        private readonly ImportCategoryResolver $categories,
     ) {}
 
     /**
@@ -228,19 +228,19 @@ class ApplyImportBatch
             'in_stock' => true,
         ]);
 
-        $categorySlugs = $proposed['category_slugs'] ?? [];
+        $categoryIds = [];
 
-        if ($categorySlugs !== []) {
-            $categories = Category::query()->whereIn('slug', $categorySlugs)->get(['id', 'slug', 'type']);
-            $compatible = $categories->filter(fn (Category $category): bool => $category->type === null || $category->type === $type);
-            $unavailable = array_diff($categorySlugs, $compatible->pluck('slug')->all());
+        foreach ($proposed['category_slugs'] ?? [] as $slug) {
+            $category = $this->categories->findOrCreate($slug, $proposed['new_categories'] ?? []);
 
-            if ($unavailable !== []) {
-                throw new RuntimeException('Categories missing or incompatible with this product type: '.implode(', ', $unavailable).'.');
+            if ($category->type !== null && $category->type !== $type) {
+                throw new RuntimeException("Category {$category->slug} is {$category->type->value}, which a {$type->value} product cannot use.");
             }
 
-            $product->categories()->sync($compatible->modelKeys());
+            $categoryIds[] = $category->id;
         }
+
+        $product->categories()->sync(array_unique($categoryIds));
 
         CatalogAuditLog::record($product, 'product_created', CatalogChangeSource::ImportBatch, $admin, null, ['title' => $product->title, 'is_visible' => false]);
 

@@ -34,12 +34,29 @@ Work product by product. Group the supplier's items that are plans or durations 
 | `product.description` | **Required.** One plain paragraph, max 600 characters, no blank lines, and never starting with `TODO:`. What it is and why a buyer would choose it. Public: no login steps, warranty terms or availability. Same text for every plan of the product. |
 | `product.seo_title` | About 50–60 characters (max 255): the product name plus a concrete benefit, for a Nepal storefront. |
 | `product.seo_description` | About 140–160 characters (max 500). Distinct from the description. No unverified claims or prices. |
-| `product.category_slugs` | Slugs copied exactly from `categories.json` whose `type` is `null` or equal to `product.type`. Max 20. Use `[]` when none fits, and propose a new category in your report instead of inventing a slug. |
+| `product.category_slugs` | Slugs from `categories.json` whose `type` is `null` or equal to `product.type`, or slugs of categories you declare in the top-level `categories` list (see below). Max 20. Use `[]` only when no category, existing or new, fits. |
 | `variant.name` | `<Product title> - <duration>` with a compact duration such as `1M`, `3M`, `12M`, `7D`, or the plan label for undated offers. Add a plan or delivery qualifier only when two variants would otherwise share a name. Max 255. |
 | `variant.validity_months` | Whole months 1–120, **digital only**, and only when the duration is exact (1 year = 12). Use `null` for day-based, lifetime or unclear durations. Warranty length is not validity. |
 | `variant.details` | What differs between plans that a buyer sees before buying (seats, region, plan tier), or `null`. Max 2000. |
 | `variant.hidden_description` | Shown only after purchase to logged-in buyers, digital products only: usage terms, warranty conditions, what the buyer will receive. Or `null`. Max 20,000. |
 | `guide` | `null`, or `{ "title": "How to activate", "content": "…" }` with verified after-purchase steps. It is created unpublished for the admin to review. |
+
+## Categories
+
+Prefer an existing category from `categories.json`. When none fits, **declare a new one** in the file's top-level `categories` list instead of leaving the product uncategorized:
+
+```json
+"categories": [
+  { "name": "CAD & 3D Design", "type": "digital" },
+  { "name": "Business Messaging", "type": "digital" }
+]
+```
+
+- The item then names it by the slug its name gives: lowercase, words joined by `-`, punctuation dropped (`CAD & 3D Design` → `cad-3d-design`).
+- Give a clear storefront name in title case, and the product type (`null` only for a category that fits every type). Declare each category once, and only ones an item uses.
+- Nothing is created at upload. A declared category is created when the admin approves a new product that uses it, so a category nobody approves never appears.
+- Duplicates are handled for you. A slug or declared name that matches an existing category ignoring case, punctuation and singular/plural (`ai-subscription` vs `ai-subscriptions`) uses the existing category; it never creates a second one. So the same file works on a local site and the live site even when their category lists differ slightly. The check reports every match and every category it would create.
+- A match keeps the existing category's type. If it is the wrong type for the product (for example a `service` "Graphic Design" for a digital product), the check refuses it: choose a different name.
 
 **Sold-out items** (`in_stock: false`) are never added as new products. They only update an offer that is already linked. Keep them in the file unchanged, except replace the TODO with one short factual sentence so the file validates, and skip SEO, guide and categories for them.
 
@@ -55,7 +72,7 @@ When an item's identity, duration or terms are unclear, write conservative copy,
    php artisan suppliers:validate-batch <file>.enriched.json --supplier=<supplier id>
    ```
 
-   Fix every error and re-run until it passes. Warnings about sold-out items are expected. A warning about unknown keys means a key was changed: restore it from the export. The command checks `category_slugs` against your **local** database. If a slug in `categories.json` is reported missing only because the local database is behind production, say so in the report; the admin's check settles it.
+   Fix every error and re-run until it passes. Notices about categories to be created or matched, and warnings about sold-out items, are expected. A warning about unknown keys means a key was changed: restore it from the export. The command checks categories against your **local** database; a slug that only the live site has fails here unless the file declares it, so declare every category a product needs that is not in both.
 4. Without the checkout, tell the admin to choose the file in **Admin → Imports → step 3**, which runs the same check before anything is uploaded.
 
 ## Report back
@@ -65,7 +82,8 @@ Give the admin, briefly:
 - the path of the enriched file;
 - the products you will create, each with its variants (name, validity);
 - the sold-out items, left as offer updates only;
-- anything uncertain, plus any category you would add (name and type);
+- the new categories the file declares, and any slug the check matched to an existing category;
+- anything uncertain;
 - the validation result.
 
 The admin uploads the enriched file in Admin → Imports (step 3) for the same supplier, and the same file on the live site, then reviews the batch.

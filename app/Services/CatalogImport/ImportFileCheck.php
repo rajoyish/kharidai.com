@@ -70,6 +70,8 @@ class ImportFileCheck
             'items_count' => count($validated['items']),
             'errors' => [],
             'warnings' => array_values(array_filter([
+                $this->createdCategoriesNotice($validated['categories']['created']),
+                $this->matchedCategoriesNotice($validated['categories']['matched']),
                 $this->soldOutWarning($validated['items']),
                 $supplier === null ? null : $this->unknownKeysWarning($supplier, $validated['items']),
             ])),
@@ -107,6 +109,43 @@ class ImportFileCheck
         });
 
         return array_values($groups);
+    }
+
+    /**
+     * Categories declared in the file that this site does not have yet.
+     *
+     * @param  list<array{slug: string, name: string, type: string|null}>  $created
+     */
+    private function createdCategoriesNotice(array $created): ?string
+    {
+        if ($created === []) {
+            return null;
+        }
+
+        $names = collect($created)->map(fn (array $category): string => $category['name'].' ('.($category['type'] ?? 'any type').')')->implode(', ');
+
+        return count($created).' new '.Str::plural('category', count($created)).", created when a new product using {$this->pronoun(count($created))} is approved: {$names}.";
+    }
+
+    /**
+     * Slugs written differently from the existing category they mean.
+     *
+     * @param  array<string, string>  $matched
+     */
+    private function matchedCategoriesNotice(array $matched): ?string
+    {
+        if ($matched === []) {
+            return null;
+        }
+
+        $pairs = collect($matched)->map(fn (string $existing, string $written): string => "{$written} → {$existing}")->implode(', ');
+
+        return "Matched to existing categories instead of creating duplicates: {$pairs}.";
+    }
+
+    private function pronoun(int $count): string
+    {
+        return $count === 1 ? 'it' : 'them';
     }
 
     /**

@@ -85,6 +85,7 @@ it('exports a supplier catalog through the scheduler and downloads it with keys 
     expect(json_decode($response->streamedContent(), true))->toBe([
         'schema_version' => 1,
         'full_catalog' => false,
+        'categories' => [],
         'items' => [[
             'key' => 'btn:cHJvZHVjdDo0Mg==',
             'name' => 'Netflix Premium',

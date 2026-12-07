@@ -50,6 +50,12 @@ type ItemPayload = {
         seo_title?: string | null;
         seo_description?: string | null;
         category_slugs?: string[];
+        /** Declared in the file and missing here: created when this product is approved. */
+        new_categories?: {
+            slug: string;
+            name: string;
+            type: string | null;
+        }[];
     };
     variant?: {
         name: string;
@@ -274,12 +280,32 @@ function ProposedListing({ payload }: { payload: ItemPayload }) {
                         )}
                         {!!product.category_slugs?.length && (
                             <div className="flex flex-wrap gap-1.5">
-                                {product.category_slugs.map((slug) => (
-                                    <Badge key={slug} variant="outline">
-                                        <Tag />
-                                        {slug}
-                                    </Badge>
-                                ))}
+                                {product.category_slugs.map((slug) => {
+                                    const created =
+                                        product.new_categories?.find(
+                                            (category) =>
+                                                category.slug === slug,
+                                        );
+
+                                    return (
+                                        <Badge
+                                            key={slug}
+                                            variant={
+                                                created ? 'info' : 'outline'
+                                            }
+                                            title={
+                                                created
+                                                    ? 'Created when this product is approved'
+                                                    : undefined
+                                            }
+                                        >
+                                            <Tag />
+                                            {created
+                                                ? `${created.name} · new`
+                                                : slug}
+                                        </Badge>
+                                    );
+                                })}
                             </div>
                         )}
                     </ListingSection>
