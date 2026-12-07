@@ -262,6 +262,8 @@ class StorefrontController extends Controller
             ? null
             : $product->variants()
                 ->where('show_pricing', true)
+                // A sold-out option cannot be bought, so it cannot set "Starting at".
+                ->where('in_stock', true)
                 ->orderBy('price_npr')
                 ->first()?->price_npr;
 
@@ -380,7 +382,7 @@ class StorefrontController extends Controller
             ->ofType($type)
             ->listable()
             ->withCount('variants')
-            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)], 'price_npr')
+            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)->where('in_stock', true)], 'price_npr')
             ->when($search, fn (Builder $query) => $this->searchProductQuery($query, $search))
             ->latest()
             ->get();
@@ -461,7 +463,7 @@ class StorefrontController extends Controller
             ->listable()
             ->when($search, fn ($inner) => $this->searchProductQuery($inner, $search))
             ->withCount('variants')
-            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)], 'price_npr')
+            ->withMin(['variants as starting_price_cents' => fn (Builder $query): Builder => $query->where('show_pricing', true)->where('in_stock', true)], 'price_npr')
             ->latest();
 
         return $query;

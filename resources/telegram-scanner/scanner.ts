@@ -240,7 +240,9 @@ async function collect(request: Request): Promise<void> {
             await sleep(1000);
             const messages = await client.getMessages(bot, { limit: 5 });
 
-            if (messages.some((message) => !message.out && message.id > afterId)) {
+            if (
+                messages.some((message) => !message.out && message.id > afterId)
+            ) {
                 return settledReply(afterId);
             }
 
@@ -329,7 +331,11 @@ async function collect(request: Request): Promise<void> {
 
     let current: Api.Message | null = null;
 
-    for (const step of recipe.steps ?? [{ send: '/start' }]) {
+    // Errors name the step by number, never by its text: the recipe is stored
+    // encrypted, and the error is saved and shown in plain text.
+    for (const [index, step] of (
+        recipe.steps ?? [{ send: '/start' }]
+    ).entries()) {
         if ('send' in step) {
             await pause();
             const sent = await client.sendMessage(bot, { message: step.send });
@@ -337,14 +343,16 @@ async function collect(request: Request): Promise<void> {
         } else {
             if (!current) {
                 throw new RecipeError(
-                    `Nothing to click "${step.click}" on yet.`,
+                    `Step ${index + 1} clicks a button before any message arrived.`,
                 );
             }
 
             current = await click(current, step.click);
 
             if (!current) {
-                throw new RecipeError(`No button matches "${step.click}".`);
+                throw new RecipeError(
+                    `No button matches the click in step ${index + 1}.`,
+                );
             }
         }
     }

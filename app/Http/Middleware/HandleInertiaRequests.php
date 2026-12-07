@@ -13,10 +13,13 @@ use App\Models\Page;
 use App\Models\PaymentMethod;
 use App\Models\Post;
 use App\Models\Product;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Inertia\Inertia;
 use Inertia\Middleware;
+use Symfony\Component\HttpFoundation\Response;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -28,6 +31,40 @@ class HandleInertiaRequests extends Middleware
      * @var string
      */
     protected $rootView = 'app';
+
+    /**
+     * Handle the incoming request, turning a plain session flash into a toast.
+     */
+    public function handle(Request $request, Closure $next): Response
+    {
+        $this->toastSessionFlash($request);
+
+        return parent::handle($request, $next);
+    }
+
+    /**
+     * Controllers that redirect `->with('success', ...)` or `->with('error', ...)`
+     * flash a plain session value, but the toaster only reads Inertia's `toast`
+     * flash. Hand such a message on as a toast, unless the request already
+     * carries one, so either style reaches the screen. An error wins over a
+     * success when both are present.
+     */
+    private function toastSessionFlash(Request $request): void
+    {
+        if (! $request->hasSession() || array_key_exists('toast', Inertia::getFlashed($request))) {
+            return;
+        }
+
+        foreach (['error', 'success'] as $type) {
+            $message = $request->session()->get($type);
+
+            if (is_string($message) && $message !== '') {
+                Inertia::flash('toast', ['type' => $type, 'message' => $message]);
+
+                return;
+            }
+        }
+    }
 
     /**
      * Determines the current asset version.

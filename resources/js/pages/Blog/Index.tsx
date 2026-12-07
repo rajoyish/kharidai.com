@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import React from 'react';
 
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { OptimizedImage } from '@/components/optimized-image';
 import { SeoHead } from '@/components/seo-head';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
@@ -55,9 +56,7 @@ function PostCard({ post }: { post: PostListItem }) {
                         className="aspect-1200/630 w-full transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                 ) : (
-                    <div className="flex aspect-1200/630 w-full items-center justify-center text-sm text-muted-foreground">
-                        No image
-                    </div>
+                    <ImagePlaceholder className="aspect-1200/630 w-full" />
                 )}
             </Link>
 

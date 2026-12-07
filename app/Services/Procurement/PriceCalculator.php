@@ -40,6 +40,13 @@ class PriceCalculator
     private array $latestLots = [];
 
     /**
+     * Each wallet's supplier, read once however many variants are priced.
+     *
+     * @var array<int, Supplier|null>
+     */
+    private array $suppliers = [];
+
+    /**
      * Price one unit of a variant.
      *
      * @param  QuoteInput  $input
@@ -52,7 +59,7 @@ class PriceCalculator
         $creditUnits = WalletCredits::toUnits($input['supplier_cost_credits']);
         $credits = $creditUnits / WalletCredits::SCALE;
         $extraCost = round((float) ($input['extra_cost_npr'] ?? 0), 2);
-        $wallet = isset($input['supplier_id']) ? Supplier::find($input['supplier_id']) : null;
+        $wallet = isset($input['supplier_id']) ? $this->supplier((int) $input['supplier_id']) : null;
 
         $warnings = [];
         $lots = [];
@@ -242,6 +249,15 @@ class PriceCalculator
         }
 
         return round($rounded, 2);
+    }
+
+    private function supplier(int $supplierId): ?Supplier
+    {
+        if (! array_key_exists($supplierId, $this->suppliers)) {
+            $this->suppliers[$supplierId] = Supplier::find($supplierId);
+        }
+
+        return $this->suppliers[$supplierId];
     }
 
     /**

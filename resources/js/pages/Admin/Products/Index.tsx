@@ -18,6 +18,7 @@ import {
 import { index as productGuides } from '@/actions/App/Http/Controllers/Admin/ProductGuideController';
 import { index as productVariants } from '@/actions/App/Http/Controllers/Admin/ProductVariantController';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { PagePanel } from '@/components/page-panel';
 import { SearchFilter } from '@/components/search-filter';
 import { SeoHead } from '@/components/seo-head';
@@ -184,11 +185,11 @@ export default function ProductsIndex({
                                             className="h-10 w-10 rounded object-cover shadow-sm"
                                         />
                                     ) : (
-                                        <div className="flex h-10 w-10 items-center justify-center rounded bg-muted text-muted-foreground">
-                                            <span className="text-xs">
-                                                No img
-                                            </span>
-                                        </div>
+                                        <ImagePlaceholder
+                                            title={product.title}
+                                            show="initial"
+                                            className="h-10 w-10 rounded text-base shadow-sm"
+                                        />
                                     )}
                                 </TableCell>
                                 <TableCell className="max-w-50 font-medium sm:max-w-50 md:max-w-75 lg:max-w-100">

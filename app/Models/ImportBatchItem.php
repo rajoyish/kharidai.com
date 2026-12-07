@@ -64,6 +64,14 @@ class ImportBatchItem extends Model
     }
 
     /**
+     * Whether the supplier listed this item as sold out when it was last seen.
+     */
+    public function isSoldOut(): bool
+    {
+        return ! (bool) ($this->payload['in_stock'] ?? false);
+    }
+
+    /**
      * @return BelongsTo<ImportBatch, $this>
      */
     public function batch(): BelongsTo

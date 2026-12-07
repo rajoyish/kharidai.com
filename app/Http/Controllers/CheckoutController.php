@@ -263,7 +263,8 @@ class CheckoutController extends Controller
         $products = Product::query()
             ->whereKey($productIds)
             ->sharedLock()
-            ->get(['id', 'in_stock', 'has_variant_in_stock', 'is_visible']);
+            ->get(['id', 'type', 'in_stock', 'has_variant_in_stock', 'is_visible'])
+            ->keyBy('id');
 
         if ($products->count() !== $productIds->count() || ! $products->every(fn (Product $product): bool => $product->isPurchasable())) {
             return self::UNAVAILABLE_ITEMS_MESSAGE;
@@ -272,9 +273,12 @@ class CheckoutController extends Controller
         $lockedVariants = ProductVariant::query()
             ->whereKey($cartVariants->keys())
             ->sharedLock()
-            ->get(['id', 'price_npr', 'purchase_price_npr', 'in_stock']);
+            ->get(['id', 'product_id', 'price_npr', 'purchase_price_npr', 'in_stock', 'show_pricing'])
+            ->each(fn (ProductVariant $variant) => $variant->setRelation('product', $products->get($variant->product_id)));
 
-        if ($lockedVariants->count() !== $cartVariants->count() || $lockedVariants->contains(fn (ProductVariant $variant): bool => ! $variant->in_stock)) {
+        // A price switched off since the cart was checked makes the variant
+        // price on request, which cannot be bought online.
+        if ($lockedVariants->count() !== $cartVariants->count() || $lockedVariants->contains(fn (ProductVariant $variant): bool => ! $variant->in_stock || $variant->isPriceOnRequest())) {
             return self::UNAVAILABLE_ITEMS_MESSAGE;
         }
 

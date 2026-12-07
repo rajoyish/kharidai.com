@@ -98,6 +98,21 @@ it('raises items it has never seen in a batch for review', function () {
         ->and(SupplierOffer::query()->sole()->product_variant_id)->toBeNull();
 });
 
+it('raises a new sold-out item for review only once it is back in stock', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('OrbitShield VPN - 4 sold out')]);
+
+    $soldOut = app(ScanSupplier::class)->scan($supplier);
+    fakeScanner([botSaid('OrbitShield VPN - 4')]);
+    $restocked = app(ScanSupplier::class)->scan($supplier->refresh());
+
+    $batch = ImportBatch::query()->with('items')->sole();
+    expect($soldOut['batch_id'])->toBeNull()
+        ->and($restocked['batch_id'])->toBe($batch->id)
+        ->and($batch->items->sole()->payload['in_stock'])->toBeTrue()
+        ->and(SupplierOffer::query()->sole()->product_variant_id)->toBeNull();
+});
+
 it('marks a linked item out of stock only after two full scans without it', function () {
     $supplier = scannableSupplier();
     $variant = ProductVariant::factory()->create();
@@ -146,6 +161,28 @@ it('switches scanning off and alerts when the session expires', function () {
     Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'SESSION_INVALID'));
     $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
     Process::assertRanTimes(fn (): bool => true, 1);
+});
+
+it('keeps the bot username and recipe out of a saved and reported scan error', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([['type' => 'error', 'code' => 'UNKNOWN', 'message' => 'No user has "example_shop_bot" as username; tried "sold out".']]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect($supplier->refresh()->last_scan_error)->toBe('No user has "[hidden]" as username; tried "[hidden]".');
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], '[hidden]')
+        && ! str_contains((string) $request['text'], 'example_shop_bot')
+        && ! str_contains((string) $request['text'], 'sold out'));
+});
+
+it('keeps the recipe settings words readable in a scan error', function () {
+    $supplier = scannableSupplier();
+    $supplier->update(['scan_recipe' => ['extract' => ['scope' => 'message', 'key' => 'button', 'pattern' => 'Price:\s*(?<price>[\d.]+)']]]);
+    fakeScanner([botSaid('Welcome! Our menu has moved.')]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect($supplier->refresh()->last_scan_error)->toBe('The recipe read no items from 1 message(s). The supplier bot may have changed.');
 });
 
 it('scans the most overdue supplier from the scheduler and skips ones not due', function () {

@@ -4,6 +4,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -43,6 +44,40 @@ it('withholds the amount for quote-on-request variants', function () {
         ->and($html)->not->toContain('9999.99');
 });
 
+it('turns a variant price on and off on the storefront from the variant edit form', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $product = Product::factory()->physical()->create();
+    $variant = ProductVariant::factory()->for($product)->create(['price_npr' => 8888.88, 'show_pricing' => true]);
+    $update = fn (bool $showPricing) => $this->actingAs($admin)
+        ->patch(route('admin.products.variants.update', [$product, $variant]), [
+            'name' => $variant->name,
+            'price_npr' => 8888.88,
+            'show_pricing' => $showPricing,
+        ])
+        ->assertRedirect(route('admin.products.variants.index', $product));
+
+    $update(false);
+    expect($variant->fresh()->show_pricing)->toBeFalse()
+        ->and($this->get(route('products.show', $product))->getContent())->not->toContain('8888.88');
+
+    $update(true);
+    expect($variant->fresh()->show_pricing)->toBeTrue()
+        ->and($this->get(route('products.show', $product))->getContent())->toContain('8888.88');
+});
+
+it('confirms a saved variant with a toast', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $variant = ProductVariant::factory()->create();
+
+    $this->actingAs($admin)
+        ->followingRedirects()
+        ->patch(route('admin.products.variants.update', [$variant->product, $variant]), ['name' => $variant->name, 'price_npr' => 100])
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/ProductVariants/Index')
+            ->hasFlash('toast', ['type' => 'success', 'message' => 'Variant updated successfully.']),
+        );
+});
+
 it('hides other digital variant prices from guests while keeping the starting price', function () {
     $product = Product::factory()->create(['type' => 'digital']);
     ProductVariant::factory()->for($product)->create(['price_npr' => 250.00, 'show_pricing' => true]);
@@ -54,6 +89,18 @@ it('hides other digital variant prices from guests while keeping the starting pr
     // variant behind the login wall is not.
     expect($html)->toContain('250')
         ->and($html)->not->toContain('1234.56');
+});
+
+it('starts the guest price at the cheapest option that is in stock', function () {
+    $product = Product::factory()->create(['type' => 'digital']);
+    ProductVariant::factory()->for($product)->create(['price_npr' => 99.00, 'show_pricing' => true, 'in_stock' => false]);
+    ProductVariant::factory()->for($product)->create(['price_npr' => 250.00, 'show_pricing' => true]);
+
+    $this->get(route('products.show', $product))
+        ->assertInertia(fn (Assert $page) => $page->where('startingPrice', 250));
+
+    $this->get(route('digital-products.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('uncategorizedProducts.0.starting_price_cents', fn ($price): bool => (float) $price === 25000.0));
 });
 
 it('still lets admins see wholesale cost', function () {

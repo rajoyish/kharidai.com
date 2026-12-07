@@ -211,7 +211,7 @@ it('creates one hidden product from several plans, sharing categories, without r
     $file = importFile([
         importItem(['key' => 'lp-1m', 'name' => 'LUMAPAD pro 1 mo', 'cost_credits' => '2.40', 'product' => $lumaPad, 'variant' => ['name' => 'LumaPad Pro - 1M', 'validity_months' => 1, 'hidden_description' => 'Warranty covers the access period.']]),
         importItem(['key' => 'lp-12m', 'name' => 'lumapad PRO 12 month', 'cost_credits' => '21.75', 'product' => $lumaPad, 'variant' => ['name' => 'LumaPad Pro - 12M', 'validity_months' => 12]]),
-        importItem(['key' => 'qn-30d', 'name' => 'Quillnote TEAM 30 days', 'cost_credits' => '1.10', 'in_stock' => false, 'product' => [
+        importItem(['key' => 'qn-30d', 'name' => 'Quillnote TEAM 30 days', 'cost_credits' => '1.10', 'product' => [
             'title' => 'QuillNote Team',
             'type' => 'digital',
             'description' => 'Shared notebooks for a small group.',
@@ -248,7 +248,7 @@ it('creates one hidden product from several plans, sharing categories, without r
         ]);
     $quillNote = Product::query()->where('title', 'QuillNote Team')->sole();
     expect($quillNote->categories()->sole()->is($category))->toBeTrue()
-        ->and($quillNote->variants()->sole()->only(['name', 'validity_months', 'in_stock']))->toBe(['name' => 'QuillNote Team - 30D', 'validity_months' => null, 'in_stock' => false])
+        ->and($quillNote->variants()->sole()->only(['name', 'validity_months', 'in_stock']))->toBe(['name' => 'QuillNote Team - 30D', 'validity_months' => null, 'in_stock' => true])
         ->and(SupplierOffer::query()->whereNull('product_variant_id')->count())->toBe(0)
         ->and(SupplierOffer::query()->pluck('cost_credits', 'supplier_item_key')->all())->toEqualCanonicalizing(['lp-1m' => '2.40000000', 'lp-12m' => '21.75000000', 'qn-30d' => '1.10000000']);
 });
@@ -404,6 +404,71 @@ it('only offers apply or skip for a changed item', function () {
     $this->actingAs($admin)
         ->patch(route('admin.imports.items.update', [$item->batch, $item]), ['decision' => 'new_product'])
         ->assertSessionHasErrors('decision');
+});
+
+it('sets one decision for several waiting items at once', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $batch = ImportBatch::factory()->for(Supplier::factory())->create();
+    [$first, $second, $untouched] = ImportBatchItem::factory()->for($batch, 'batch')->count(3)->create();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.imports.items.bulk-update', $batch), [
+            'item_ids' => [$first->id, $second->id],
+            'decision' => 'new_product',
+            'manual_npr_per_credit' => '250',
+        ])
+        ->assertSessionHasNoErrors();
+
+    foreach ([$first, $second] as $item) {
+        expect($item->refresh()->decision)->toBe(ImportItemDecision::NewProduct)
+            ->and($item->pricing_override)->toBe(['cost_basis' => 'manual', 'manual_npr_per_credit' => '250']);
+    }
+    expect($untouched->refresh()->decision)->toBeNull();
+});
+
+it('saves no bulk decision when one selected item does not allow it', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $batch = ImportBatch::factory()->for(Supplier::factory())->create();
+    $new = ImportBatchItem::factory()->for($batch, 'batch')->create();
+    $changed = ImportBatchItem::factory()->for($batch, 'batch')->create(['kind' => ImportItemKind::Changed]);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.imports.items.bulk-update', $batch), ['item_ids' => [$new->id, $changed->id], 'decision' => 'new_product'])
+        ->assertSessionHasErrors(['decision' => "\"New product\" does not apply to: {$changed->payload['name']}."]);
+
+    expect($new->refresh()->decision)->toBeNull()
+        ->and($changed->refresh()->decision)->toBeNull();
+});
+
+it('refuses bulk decisions that need a per-item target or items outside the waiting batch', function (Closure $request, string $field) {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $batch = ImportBatch::factory()->for(Supplier::factory())->create();
+    $item = ImportBatchItem::factory()->for($batch, 'batch')->create();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.imports.items.bulk-update', $batch), $request($item))
+        ->assertSessionHasErrors($field);
+
+    expect($item->refresh()->decision)->toBeNull();
+})->with([
+    'link' => [fn (ImportBatchItem $item): array => ['item_ids' => [$item->id], 'decision' => 'link'], 'decision'],
+    'new variant without a product' => [fn (ImportBatchItem $item): array => ['item_ids' => [$item->id], 'decision' => 'new_variant'], 'target_product_id'],
+    'item of another batch' => [fn (ImportBatchItem $item): array => ['item_ids' => [$item->id, pendingImportItem(Supplier::factory()->create())->id], 'decision' => 'skip'], 'item_ids'],
+    'item already applied' => [fn (ImportBatchItem $item): array => ['item_ids' => [$item->id, ImportBatchItem::factory()->for($item->batch, 'batch')->create(['status' => ImportItemStatus::Applied])->id], 'decision' => 'skip'], 'item_ids'],
+]);
+
+it('applies only the selected decided items and leaves the rest waiting', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $batch = ImportBatch::factory()->for(Supplier::factory())->create();
+    [$selected, $other] = ImportBatchItem::factory()->for($batch, 'batch')->count(2)->create(['decision' => ImportItemDecision::Skip]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.apply', $batch), ['item_ids' => [$selected->id]])
+        ->assertRedirect();
+
+    expect($selected->refresh()->status)->toBe(ImportItemStatus::Skipped)
+        ->and($other->refresh()->status)->toBe(ImportItemStatus::Pending)
+        ->and($batch->refresh()->status)->toBe(ImportBatchStatus::Pending);
 });
 
 it('creates a hidden product priced by the supplier rule, with members-only text and a draft guide', function () {
@@ -595,6 +660,16 @@ it('leaves out an item skipped before unless the upload includes skipped items',
     'included' => [true, 'Batch created. Review it below.', 1],
 ]);
 
+it('names a skipped item without the coin its supplier key carries', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $offer = SupplierOffer::factory()->create(['supplier_item_key' => 'qn-usdt-30d', 'product_variant_id' => null, 'ignored_at' => now()]);
+
+    $this->actingAs($admin)->post(route('admin.imports.store'), [
+        'supplier_id' => $offer->supplier_id,
+        'file' => importFile([importItem(['key' => 'qn-usdt-30d'])], false),
+    ])->assertSessionHas('inertia.flash_data.toast.message', 'No new batch. Left out 1 item skipped before (qn-credits-30d). Upload again with “Include items skipped before” to review it.');
+});
+
 it('puts plans with the same proposed product under one new product', function () {
     $admin = User::factory()->create(['is_admin' => true]);
     $supplier = Supplier::factory()->create();
@@ -645,3 +720,57 @@ it('cuts scanned text to the catalog columns after coin names become credits', f
         ->and($payload['product']['title'])->toBe(str_repeat('a', 250).' cred')
         ->and($payload['variant']['name'])->toBe(str_repeat('a', 250).' cred');
 });
+
+it('leaves out sold-out items not yet in the catalog, but still records a linked offer selling out', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $offer = SupplierOffer::factory()->create(['product_variant_id' => ProductVariant::factory(), 'supplier_item_key' => 'fb-6m', 'supplier_item_name' => 'fernbyte 6m', 'cost_credits' => '4', 'in_stock' => true]);
+    $file = importFile([
+        importItem(['key' => 'fb-6m', 'name' => 'fernbyte 6m', 'cost_credits' => '4', 'in_stock' => false]),
+        importItem(['key' => 'qn-30d', 'name' => 'Quillnote TEAM 30 days', 'in_stock' => false]),
+    ], false);
+
+    $this->artisan('suppliers:validate-batch', ['file' => $file->getPathname()])
+        ->expectsOutputToContain('2 items are sold out')
+        ->assertSuccessful();
+    $this->actingAs($admin)->post(route('admin.imports.store'), ['supplier_id' => $offer->supplier_id, 'file' => $file])
+        ->assertSessionHas('inertia.flash_data.toast.message', 'Batch created. Review it below. Left out 1 sold-out item that is not in the catalog yet.');
+    $item = ImportBatchItem::query()->sole();
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch));
+
+    expect($item->kind)->toBe(ImportItemKind::Changed)
+        ->and($item->supplier_item_key)->toBe('fb-6m')
+        ->and($offer->refresh()->in_stock)->toBeFalse()
+        ->and(SupplierOffer::query()->where('supplier_item_key', 'qn-30d')->exists())->toBeFalse();
+});
+
+it('only lets a sold-out new item be linked or skipped', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $item = pendingImportItem(Supplier::factory()->create());
+    $item->update(['payload' => [...$item->payload, 'in_stock' => false]]);
+
+    $this->actingAs($admin)
+        ->patch(route('admin.imports.items.update', [$item->batch, $item]), ['decision' => 'new_product'])
+        ->assertSessionHasErrors(['decision' => 'This item is sold out at the supplier, so it cannot be added to the catalog yet. Link it to an existing variant or skip it.']);
+    $this->actingAs($admin)
+        ->patch(route('admin.imports.items.update', [$item->batch, $item]), ['decision' => 'link', 'target_variant_id' => ProductVariant::factory()->create()->id])
+        ->assertSessionHasNoErrors();
+    $this->actingAs($admin)->get(route('admin.imports.show', $item->batch))
+        ->assertInertia(fn (Assert $page) => $page->where('items.0.is_sold_out', true));
+});
+
+it('keeps a new product pending, with nothing created, when the item has sold out since it was decided', function (string $decision) {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $product = Product::factory()->create();
+    $item = pendingImportItem($supplier, ['decision' => $decision, 'target_product_id' => $decision === 'new_variant' ? $product->id : null]);
+    $item->update(['payload' => [...$item->payload, 'in_stock' => false]]);
+
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect($item->refresh()->status)->toBe(ImportItemStatus::Pending)
+        ->and($item->error)->toBe('Sold out at the supplier. It can be added once a scan or upload shows it back in stock.')
+        ->and(Product::query()->count())->toBe(1)
+        ->and(ProductVariant::query()->count())->toBe(0)
+        ->and(SupplierOffer::query()->count())->toBe(0);
+})->with(['new product' => ['new_product'], 'new variant' => ['new_variant']]);

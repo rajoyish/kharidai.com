@@ -38,6 +38,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             HandleAppearance::class,
+            // On every page, not only signed-in routes: a member banned mid-session
+            // would otherwise keep reading members-only product details.
+            EnsureUserIsNotBanned::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             UpdateLastActiveAt::class,

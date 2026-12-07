@@ -13,7 +13,9 @@ import { toast } from 'sonner';
 
 import { add as addToCart } from '@/actions/App/Http/Controllers/CartController';
 import { CategoryPill } from '@/components/category-pill';
+import { whatsappHref } from '@/components/floating-contact-actions';
 import { GlowCard } from '@/components/glow-card';
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import {
     LightboxImageAnchor,
     shouldOpenLightboxFromClick,
@@ -237,6 +239,11 @@ export default function Show({
             null,
     );
     const selectedVariantIsOutOfStock = selectedVariant?.in_stock === false;
+    // A hidden price on anything but a service means the shopper asks for a
+    // quote instead of buying online; the cart refuses such a variant too.
+    const isPriceOnRequest = (variant: Variant | null) =>
+        product.type !== 'service' && variant?.show_pricing === false;
+    const selectedVariantIsOnRequest = isPriceOnRequest(selectedVariant);
     const [membersDialogOpen, setMembersDialogOpen] = useState(false);
     const [membersDialogVariant, setMembersDialogVariant] =
         useState<Variant | null>(null);
@@ -249,10 +256,10 @@ export default function Show({
         options && options.length === 1 ? options[0] : null;
 
     const [selectedColor, setSelectedColor] = useState<string | null>(() =>
-        soleOption(variants[0]?.colors),
+        soleOption(selectedVariant?.colors),
     );
     const [selectedSize, setSelectedSize] = useState<string | null>(() =>
-        soleOption(variants[0]?.sizes),
+        soleOption(selectedVariant?.sizes),
     );
 
     // A variant without its own members-only details shows the product's.
@@ -459,11 +466,10 @@ export default function Show({
                                 }}
                             />
                         ) : (
-                            <div className="flex aspect-1200/630 w-full items-center justify-center overflow-hidden rounded-lg border bg-muted text-muted-foreground">
-                                <span className="text-sm font-medium">
-                                    No image available
-                                </span>
-                            </div>
+                            <ImagePlaceholder
+                                title={product.title}
+                                className="aspect-1200/630 w-full rounded-lg border text-4xl tracking-tight md:text-6xl"
+                            />
                         )}
 
                         {/* Lightbox */}
@@ -527,6 +533,16 @@ export default function Show({
                                                                 Out of stock
                                                             </span>
                                                         )}
+                                                        {variant.in_stock !==
+                                                            false &&
+                                                            isPriceOnRequest(
+                                                                variant,
+                                                            ) && (
+                                                                <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                                                                    Price on
+                                                                    request
+                                                                </span>
+                                                            )}
                                                         <ValidityBadge
                                                             months={
                                                                 variant.validity_months
@@ -635,6 +651,7 @@ export default function Show({
                                     processing ||
                                     !selectedVariant ||
                                     selectedVariantIsOutOfStock ||
+                                    selectedVariantIsOnRequest ||
                                     !auth.user ||
                                     needsColor ||
                                     needsSize
@@ -642,10 +659,36 @@ export default function Show({
                             >
                                 {selectedVariantIsOutOfStock
                                     ? 'Out of stock'
-                                    : auth.user
-                                      ? 'Add to Cart'
-                                      : 'Log in to Add to Cart'}
+                                    : selectedVariantIsOnRequest
+                                      ? 'Price on request'
+                                      : auth.user
+                                        ? 'Add to Cart'
+                                        : 'Log in to Add to Cart'}
                             </Button>
+                            {selectedVariantIsOnRequest &&
+                                !selectedVariantIsOutOfStock &&
+                                selectedVariant && (
+                                    <div className="flex flex-col gap-2">
+                                        <p className="text-sm text-muted-foreground">
+                                            This option is sold on request.
+                                            Message us for its price and we will
+                                            set up your order.
+                                        </p>
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            className="min-h-11 w-fit"
+                                        >
+                                            <a
+                                                href={`${whatsappHref}?text=${encodeURIComponent(`Hi, what is the price of ${product.title} (${selectedVariant.name})?`)}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                Ask for the price on WhatsApp
+                                            </a>
+                                        </Button>
+                                    </div>
+                                )}
                             {!auth.user && (
                                 <p className="text-sm text-muted-foreground">
                                     You must{' '}

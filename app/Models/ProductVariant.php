@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\MoneyNpr;
 use App\Casts\WalletCredits;
 use App\Enums\PriceSnapshotSource;
+use App\Enums\ProductType;
 use Database\Factories\ProductVariantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -127,12 +128,28 @@ class ProductVariant extends Model
     }
 
     /**
-     * Whether this variant can be bought now: it is in stock and its product
-     * is listed. Callers must load `product`.
+     * Whether this variant can be bought now: it is in stock, its product is
+     * listed, and it has a price the shopper can see. Callers must load
+     * `product` with its `type`, and the variant's `show_pricing`.
      */
     public function isPurchasable(): bool
     {
-        return $this->in_stock && $this->product?->isPurchasable() === true;
+        return $this->in_stock
+            && ! $this->isPriceOnRequest()
+            && $this->product?->isPurchasable() === true;
+    }
+
+    /**
+     * Whether the shopper must ask for this variant's price instead of buying
+     * it online: its price is hidden and it is not a service.
+     *
+     * A service is ordered first and priced once the work is scoped, so its
+     * hidden price is no bar to ordering. Any other variant with a hidden
+     * price would be charged an amount the shopper never saw.
+     */
+    public function isPriceOnRequest(): bool
+    {
+        return ! $this->show_pricing && $this->product?->type !== ProductType::Service;
     }
 
     /**

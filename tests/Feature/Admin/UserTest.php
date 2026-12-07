@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
@@ -152,6 +154,18 @@ test('banned users are logged out on authenticated routes', function () {
 
     $this->actingAs($user)
         ->get(route('orders.index'))
+        ->assertRedirect(route('login'));
+
+    $this->assertGuest();
+});
+
+test('banned users are logged out on storefront pages too', function () {
+    $user = User::factory()->create(['banned_at' => now()]);
+    $product = Product::factory()->create(['hidden_description' => 'Members-only activation steps']);
+    ProductVariant::factory()->for($product)->create();
+
+    $this->actingAs($user)
+        ->get(route('products.show', $product))
         ->assertRedirect(route('login'));
 
     $this->assertGuest();

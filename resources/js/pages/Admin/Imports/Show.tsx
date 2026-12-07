@@ -1,9 +1,10 @@
 import { router, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
     apply as applyBatch,
     reject as rejectBatch,
     updateItem,
+    updateItems,
 } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PagePanel } from '@/components/page-panel';
@@ -11,6 +12,7 @@ import { SeoHead } from '@/components/seo-head';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -21,15 +23,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
 import { formatNpr } from '@/lib/currency';
+import { cn } from '@/lib/utils';
 import { formatCredits } from '@/lib/wallet-credits';
 
 type Option = { id: number; label: string };
@@ -72,6 +67,7 @@ type Item = {
     target_variant_id: number | null;
     manual_npr_per_credit: string | null;
     status: 'pending' | 'applied' | 'skipped';
+    is_sold_out: boolean;
     error: string | null;
     quote: {
         selling_price_npr: number | null;
@@ -94,25 +90,59 @@ type Props = {
     decisions: { value: string; label: string }[];
 };
 
-const STATUS_LABELS: Record<Item['status'], string> = {
-    pending: 'Waiting',
-    applied: 'Applied',
-    skipped: 'Skipped',
-};
+type Confirming =
+    | { action: 'apply-all' }
+    | { action: 'apply-selected'; itemIds: number[] }
+    | { action: 'reject' };
 
 const NEW_DECISIONS = ['link', 'new_variant', 'new_product', 'skip'];
+const SOLD_OUT_DECISIONS = ['link', 'skip'];
 const CHANGE_DECISIONS = ['apply', 'skip'];
 
+/** Linking needs a different variant per item, so it is never a bulk choice. */
+const BULK_EXCLUDED_DECISIONS = ['link'];
+
+function allowedDecisions(item: Item): string[] {
+    if (item.kind !== 'new') {
+        return CHANGE_DECISIONS;
+    }
+
+    return item.is_sold_out ? SOLD_OUT_DECISIONS : NEW_DECISIONS;
+}
+
+function isDecided(item: Item): boolean {
+    return item.status === 'pending' && item.decision !== null;
+}
+
+/** The pill in a card's corner: where the item stands in the review. */
+function StatusBadge({ item }: { item: Item }) {
+    if (item.status === 'applied') {
+        return <Badge variant="success">Applied</Badge>;
+    }
+
+    if (item.status === 'skipped') {
+        return <Badge variant="neutral">Skipped</Badge>;
+    }
+
+    return isDecided(item) ? (
+        <Badge variant="info">Decided</Badge>
+    ) : (
+        <Badge variant="warning">Waiting</Badge>
+    );
+}
+
 /** What the supplier lists now, with the old value where it changed. */
-function SupplierColumn({ item }: { item: Item }) {
+function SupplierSummary({ item }: { item: Item }) {
     const { payload } = item;
     const previous = payload.previous ?? {};
 
     return (
-        <div className="grid gap-1">
-            <div className="font-medium">{payload.name}</div>
+        <div className="grid min-w-0 gap-1">
+            <h3 className="text-base leading-snug font-medium break-words">
+                {payload.name}
+            </h3>
             {previous.name && previous.name !== payload.name && (
-                <div className="text-xs text-muted-foreground line-through">
+                <div className="text-xs break-words text-muted-foreground line-through">
                     {previous.name}
                 </div>
             )}
@@ -124,57 +154,85 @@ function SupplierColumn({ item }: { item: Item }) {
                 {' · '}
                 {payload.in_stock ? 'in stock' : 'out of stock'}
             </div>
-            {item.kind === 'new' && payload.product && (
-                <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">
-                        Proposed listing
-                    </summary>
-                    <div className="mt-2 grid gap-1">
-                        <div>
-                            <b>{payload.product.title}</b> ·{' '}
-                            {payload.variant?.name}
-                        </div>
-                        {payload.product.description && (
-                            <p>{payload.product.description}</p>
-                        )}
-                        {payload.variant?.details && (
-                            <p>{payload.variant.details}</p>
-                        )}
-                        {payload.variant?.validity_months && (
-                            <p>
-                                Validity: {payload.variant.validity_months} mo.
-                            </p>
-                        )}
-                        {!!payload.product.category_slugs?.length && (
-                            <p>
-                                Categories:{' '}
-                                {payload.product.category_slugs.join(', ')}
-                            </p>
-                        )}
-                        {payload.product.seo_title && (
-                            <p>SEO title: {payload.product.seo_title}</p>
-                        )}
-                        {payload.product.seo_description && (
-                            <p>
-                                Meta description:{' '}
-                                {payload.product.seo_description}
-                            </p>
-                        )}
-                        {payload.variant?.hidden_description && (
-                            <p className="whitespace-pre-line text-muted-foreground">
-                                Members only:{' '}
-                                {payload.variant.hidden_description}
-                            </p>
-                        )}
-                        {payload.guide && (
-                            <p className="text-muted-foreground">
-                                Draft guide: {payload.guide.title}
-                            </p>
-                        )}
-                    </div>
-                </details>
-            )}
         </div>
+    );
+}
+
+/** The selling price the supplier's pricing rule gives, or why it cannot. */
+function QuoteSummary({ quote }: { quote: Item['quote'] }) {
+    if (!quote) {
+        return null;
+    }
+
+    if (quote.selling_price_npr === null) {
+        return <p className="text-sm text-destructive">{quote.warning}</p>;
+    }
+
+    return (
+        <div className="flex items-baseline justify-between gap-3 rounded-lg bg-muted/60 px-3 py-2 tabular-nums">
+            <div>
+                <div className="text-xs text-muted-foreground">
+                    Would sell at
+                </div>
+                <div className="font-semibold">
+                    {formatNpr(quote.selling_price_npr)}
+                </div>
+            </div>
+            <div className="text-right">
+                <div className="text-xs text-muted-foreground">Cost</div>
+                <div className="text-sm">
+                    {formatNpr(quote.total_cost_npr ?? 0)}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/** The product and variant a new item would become, as the agent wrote them. */
+function ProposedListing({ payload }: { payload: ItemPayload }) {
+    if (!payload.product) {
+        return null;
+    }
+
+    return (
+        <details className="text-xs">
+            <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">
+                Proposed listing
+            </summary>
+            <div className="mt-2 grid gap-1.5 break-words">
+                <div>
+                    <b>{payload.product.title}</b> · {payload.variant?.name}
+                </div>
+                {payload.product.description && (
+                    <p>{payload.product.description}</p>
+                )}
+                {payload.variant?.details && <p>{payload.variant.details}</p>}
+                {payload.variant?.validity_months && (
+                    <p>Validity: {payload.variant.validity_months} mo.</p>
+                )}
+                {!!payload.product.category_slugs?.length && (
+                    <p>
+                        Categories: {payload.product.category_slugs.join(', ')}
+                    </p>
+                )}
+                {payload.product.seo_title && (
+                    <p>SEO title: {payload.product.seo_title}</p>
+                )}
+                {payload.product.seo_description && (
+                    <p>Meta description: {payload.product.seo_description}</p>
+                )}
+                {payload.variant?.hidden_description && (
+                    <p className="whitespace-pre-line text-muted-foreground">
+                        Members only: {payload.variant.hidden_description}
+                    </p>
+                )}
+                {payload.guide && (
+                    <p className="text-muted-foreground">
+                        Draft guide: {payload.guide.title}
+                    </p>
+                )}
+            </div>
+        </details>
     );
 }
 
@@ -184,12 +242,16 @@ function DecisionForm({
     variantOptions,
     productOptions,
     decisions,
+    onApply,
+    applying,
 }: {
     batchId: number;
     item: Item;
     variantOptions: Option[];
     productOptions: Option[];
     decisions: Props['decisions'];
+    onApply: () => void;
+    applying: boolean;
 }) {
     const form = useForm({
         decision: item.decision ?? '',
@@ -198,8 +260,9 @@ function DecisionForm({
         manual_npr_per_credit: item.manual_npr_per_credit ?? '',
     });
 
-    const allowed = item.kind === 'new' ? NEW_DECISIONS : CHANGE_DECISIONS;
+    const allowed = allowedDecisions(item);
     const isSaved = item.decision !== null;
+    const canApply = isSaved && !form.isDirty;
     const suggestedIds = new Set(item.suggestions.map((option) => option.id));
 
     return (
@@ -219,7 +282,10 @@ function DecisionForm({
                     form.setData('decision', String(value))
                 }
             >
-                <SelectTrigger aria-label={`Decision for ${item.payload.name}`}>
+                <SelectTrigger
+                    className="w-full"
+                    aria-label={`Decision for ${item.payload.name}`}
+                >
                     <SelectValue placeholder="Choose what to do" />
                 </SelectTrigger>
                 <SelectContent>
@@ -243,7 +309,10 @@ function DecisionForm({
                         form.setData('target_variant_id', String(value))
                     }
                 >
-                    <SelectTrigger aria-label="Variant to link to">
+                    <SelectTrigger
+                        className="w-full"
+                        aria-label="Variant to link to"
+                    >
                         <SelectValue placeholder="Choose a variant" />
                     </SelectTrigger>
                     <SelectContent>
@@ -286,7 +355,10 @@ function DecisionForm({
                         form.setData('target_product_id', String(value))
                     }
                 >
-                    <SelectTrigger aria-label="Product to add the variant to">
+                    <SelectTrigger
+                        className="w-full"
+                        aria-label="Product to add the variant to"
+                    >
                         <SelectValue placeholder="Choose a product" />
                     </SelectTrigger>
                     <SelectContent>
@@ -300,6 +372,13 @@ function DecisionForm({
                         ))}
                     </SelectContent>
                 </Select>
+            )}
+
+            {item.is_sold_out && (
+                <p className="text-xs text-muted-foreground">
+                    Sold out at the supplier, so it cannot be added to the
+                    catalog until a scan or upload shows it back in stock.
+                </p>
             )}
 
             {form.data.decision === 'new_product' && (
@@ -331,19 +410,264 @@ function DecisionForm({
                 </div>
             ))}
 
-            <Button
-                type="submit"
-                size="sm"
-                variant="outline"
-                disabled={
-                    form.processing ||
-                    form.data.decision === '' ||
-                    (isSaved && !form.isDirty)
-                }
-            >
-                {isSaved && !form.isDirty ? 'Decision saved' : 'Save decision'}
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+                <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                        form.processing ||
+                        form.data.decision === '' ||
+                        (isSaved && !form.isDirty)
+                    }
+                >
+                    {isSaved && !form.isDirty
+                        ? 'Decision saved'
+                        : 'Save decision'}
+                </Button>
+                <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canApply || applying}
+                    onClick={onApply}
+                    aria-label={`Apply ${item.payload.name}`}
+                >
+                    Apply
+                </Button>
+            </div>
         </form>
+    );
+}
+
+/**
+ * The selection bar: tick waiting cards, give them one decision, then apply
+ * the ones that are decided. Only decisions every ticked item allows, and that
+ * need no per-item target, are offered.
+ */
+function BulkActions({
+    batchId,
+    selectedItems,
+    waitingItems,
+    productOptions,
+    decisions,
+    onSelect,
+    onApply,
+}: {
+    batchId: number;
+    selectedItems: Item[];
+    waitingItems: Item[];
+    productOptions: Option[];
+    decisions: Props['decisions'];
+    onSelect: (ids: number[]) => void;
+    onApply: (ids: number[]) => void;
+}) {
+    const form = useForm({
+        decision: '',
+        target_product_id: '',
+        manual_npr_per_credit: '',
+    });
+
+    const bulkDecisions = useMemo(() => {
+        if (selectedItems.length === 0) {
+            return [];
+        }
+
+        return decisions.filter(
+            (decision) =>
+                !BULK_EXCLUDED_DECISIONS.includes(decision.value) &&
+                selectedItems.every((item) =>
+                    allowedDecisions(item).includes(decision.value),
+                ),
+        );
+    }, [decisions, selectedItems]);
+
+    const chosenDecision = bulkDecisions.some(
+        (decision) => decision.value === form.data.decision,
+    )
+        ? form.data.decision
+        : '';
+    const decidedSelected = selectedItems.filter(isDecided);
+    const allSelected =
+        waitingItems.length > 0 && selectedItems.length === waitingItems.length;
+    const undecidedIds = waitingItems
+        .filter((item) => item.decision === null)
+        .map((item) => item.id);
+
+    return (
+        <div className="grid gap-3 rounded-xl border bg-card p-4 shadow-sm">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                    <Checkbox
+                        checked={
+                            allSelected
+                                ? true
+                                : selectedItems.length > 0
+                                  ? 'indeterminate'
+                                  : false
+                        }
+                        onCheckedChange={() =>
+                            onSelect(
+                                allSelected
+                                    ? []
+                                    : waitingItems.map((item) => item.id),
+                            )
+                        }
+                        aria-label="Select all waiting items"
+                    />
+                    {selectedItems.length > 0
+                        ? `${selectedItems.length} of ${waitingItems.length} selected`
+                        : `Select all ${waitingItems.length} waiting`}
+                </label>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={undecidedIds.length === 0}
+                    onClick={() => onSelect(undecidedIds)}
+                >
+                    Select undecided ({undecidedIds.length})
+                </Button>
+                {selectedItems.length > 0 && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onSelect([])}
+                    >
+                        Clear
+                    </Button>
+                )}
+            </div>
+
+            <form
+                className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-start"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    form.transform((data) => ({
+                        ...data,
+                        decision: chosenDecision,
+                        item_ids: selectedItems.map((item) => item.id),
+                    }));
+                    form.patch(updateItems.url(batchId), {
+                        preserveScroll: true,
+                        onSuccess: () => form.reset(),
+                    });
+                }}
+            >
+                <Select
+                    value={chosenDecision}
+                    onValueChange={(value) =>
+                        form.setData('decision', String(value))
+                    }
+                    disabled={bulkDecisions.length === 0}
+                >
+                    <SelectTrigger
+                        className="w-full md:w-56"
+                        aria-label="Decision for selected items"
+                    >
+                        <SelectValue
+                            placeholder={
+                                selectedItems.length === 0
+                                    ? 'Select items first'
+                                    : bulkDecisions.length === 0
+                                      ? 'No shared decision'
+                                      : 'Decision for selected'
+                            }
+                        />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {bulkDecisions.map((decision) => (
+                            <SelectItem
+                                key={decision.value}
+                                value={decision.value}
+                            >
+                                {decision.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+
+                {chosenDecision === 'new_variant' && (
+                    <Select
+                        value={form.data.target_product_id}
+                        onValueChange={(value) =>
+                            form.setData('target_product_id', String(value))
+                        }
+                    >
+                        <SelectTrigger
+                            className="w-full md:w-64"
+                            aria-label="Product to add the selected variants to"
+                        >
+                            <SelectValue placeholder="Choose a product" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {productOptions.map((option) => (
+                                <SelectItem
+                                    key={option.id}
+                                    value={String(option.id)}
+                                >
+                                    {option.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                )}
+
+                {(chosenDecision === 'new_variant' ||
+                    chosenDecision === 'new_product') && (
+                    <Input
+                        className="w-full md:w-56"
+                        inputMode="decimal"
+                        placeholder="Manual Rs. per credit (optional)"
+                        aria-label="Manual rupees per credit for selected items"
+                        value={form.data.manual_npr_per_credit}
+                        onChange={(event) =>
+                            form.setData(
+                                'manual_npr_per_credit',
+                                event.target.value,
+                            )
+                        }
+                    />
+                )}
+
+                <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={
+                        form.processing ||
+                        selectedItems.length === 0 ||
+                        chosenDecision === ''
+                    }
+                >
+                    Set decision
+                    {selectedItems.length > 0 && ` (${selectedItems.length})`}
+                </Button>
+                <Button
+                    type="button"
+                    disabled={decidedSelected.length === 0}
+                    onClick={() =>
+                        onApply(decidedSelected.map((item) => item.id))
+                    }
+                >
+                    Apply selected
+                    {decidedSelected.length > 0 &&
+                        ` (${decidedSelected.length})`}
+                </Button>
+            </form>
+
+            {chosenDecision === 'new_product' && (
+                <p className="text-xs text-muted-foreground">
+                    Plans with the same proposed product title become variants
+                    of one new product.
+                </p>
+            )}
+
+            {Object.values(form.errors).map((error) => (
+                <div key={error} className="text-sm text-destructive">
+                    {error}
+                </div>
+            ))}
+        </div>
     );
 }
 
@@ -354,13 +678,40 @@ export default function ImportShow({
     productOptions,
     decisions,
 }: Props) {
-    const [confirming, setConfirming] = useState<'apply' | 'reject' | null>(
-        null,
-    );
+    const [confirming, setConfirming] = useState<Confirming | null>(null);
+    const [applyingItemId, setApplyingItemId] = useState<number | null>(null);
+    const [selection, setSelection] = useState<Set<number>>(new Set());
     const isPending = batch.status === 'pending';
-    const decidedCount = items.filter(
-        (item) => item.status === 'pending' && item.decision !== null,
-    ).length;
+
+    const waitingItems = useMemo(
+        () => items.filter((item) => item.status === 'pending'),
+        [items],
+    );
+    // Ticks on items that were applied since are dropped, not carried over.
+    const selectedItems = useMemo(
+        () => waitingItems.filter((item) => selection.has(item.id)),
+        [waitingItems, selection],
+    );
+    const decidedCount = items.filter(isDecided).length;
+    const doneCount = items.length - waitingItems.length;
+
+    const toggle = (id: number) =>
+        setSelection((current) => {
+            const next = new Set(current);
+
+            if (!next.delete(id)) {
+                next.add(id);
+            }
+
+            return next;
+        });
+
+    const apply = (itemIds?: number[], onFinish?: () => void) =>
+        router.post(
+            applyBatch.url(batch.id),
+            itemIds ? { item_ids: itemIds } : {},
+            { preserveScroll: true, onFinish },
+        );
 
     return (
         <>
@@ -376,128 +727,162 @@ export default function ImportShow({
                         <div className="flex gap-2">
                             <Button
                                 variant="outline"
-                                onClick={() => setConfirming('reject')}
+                                onClick={() =>
+                                    setConfirming({ action: 'reject' })
+                                }
                             >
                                 Reject
                             </Button>
                             <Button
                                 disabled={decidedCount === 0}
-                                onClick={() => setConfirming('apply')}
+                                onClick={() =>
+                                    setConfirming({ action: 'apply-all' })
+                                }
                             >
-                                Apply {decidedCount} decided
+                                Apply all decided
+                                {decidedCount > 0 && ` (${decidedCount})`}
                             </Button>
                         </div>
                     )
                 }
             >
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>Kind</TableHead>
-                            <TableHead>Supplier lists</TableHead>
-                            <TableHead>Would sell at</TableHead>
-                            <TableHead className="w-72">Decision</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {items.map((item) => (
-                            <TableRow key={item.id} className="align-top">
-                                <TableCell>
-                                    <Badge variant="outline">
-                                        {item.kind_label}
-                                    </Badge>
-                                </TableCell>
-                                <TableCell>
-                                    <SupplierColumn item={item} />
+                <div className="grid gap-4">
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                        {items.length} items · {waitingItems.length} waiting
+                        {decidedCount > 0 &&
+                            ` (${decidedCount} decided)`} · {doneCount} done
+                    </p>
+
+                    {isPending && waitingItems.length > 0 && (
+                        <BulkActions
+                            batchId={batch.id}
+                            selectedItems={selectedItems}
+                            waitingItems={waitingItems}
+                            productOptions={productOptions}
+                            decisions={decisions}
+                            onSelect={(ids) => setSelection(new Set(ids))}
+                            onApply={(itemIds) =>
+                                setConfirming({
+                                    action: 'apply-selected',
+                                    itemIds,
+                                })
+                            }
+                        />
+                    )}
+
+                    <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                        {items.map((item) => {
+                            const isReviewable =
+                                isPending && item.status === 'pending';
+                            const isSelected = selection.has(item.id);
+
+                            return (
+                                <article
+                                    key={item.id}
+                                    className={cn(
+                                        'flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-[border-color,box-shadow]',
+                                        isReviewable &&
+                                            isSelected &&
+                                            'border-primary ring-2 ring-primary/20',
+                                    )}
+                                >
+                                    <div className="flex items-start gap-3">
+                                        {isReviewable && (
+                                            <Checkbox
+                                                className="mt-0.5"
+                                                checked={isSelected}
+                                                onCheckedChange={() =>
+                                                    toggle(item.id)
+                                                }
+                                                aria-label={`Select ${item.payload.name}`}
+                                            />
+                                        )}
+                                        <div className="flex flex-1 flex-wrap items-center gap-1.5">
+                                            <Badge variant="outline">
+                                                {item.kind_label}
+                                            </Badge>
+                                            {item.is_sold_out && (
+                                                <Badge variant="danger">
+                                                    Sold out
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <StatusBadge item={item} />
+                                    </div>
+
+                                    <SupplierSummary item={item} />
+
+                                    {isReviewable && (
+                                        <QuoteSummary quote={item.quote} />
+                                    )}
+
+                                    {item.kind === 'new' && (
+                                        <ProposedListing
+                                            payload={item.payload}
+                                        />
+                                    )}
+
                                     {item.error && (
-                                        <Alert
-                                            variant="destructive"
-                                            className="mt-2"
-                                        >
+                                        <Alert variant="destructive">
                                             <AlertDescription>
                                                 {item.error}
                                             </AlertDescription>
                                         </Alert>
                                     )}
-                                </TableCell>
-                                <TableCell className="tabular-nums">
-                                    {item.quote ? (
-                                        item.quote.selling_price_npr !==
-                                        null ? (
-                                            <div className="grid gap-1">
-                                                <span>
-                                                    {formatNpr(
-                                                        item.quote
-                                                            .selling_price_npr,
-                                                    )}
-                                                </span>
-                                                <span className="text-xs text-muted-foreground">
-                                                    Cost{' '}
-                                                    {formatNpr(
-                                                        item.quote
-                                                            .total_cost_npr ??
-                                                            0,
-                                                    )}
-                                                </span>
-                                            </div>
-                                        ) : (
-                                            <span className="text-sm text-destructive">
-                                                {item.quote.warning}
-                                            </span>
-                                        )
-                                    ) : (
-                                        <span className="text-muted-foreground">
-                                            —
-                                        </span>
+
+                                    {isReviewable && (
+                                        <div className="mt-auto border-t pt-4">
+                                            <DecisionForm
+                                                key={`${item.decision}-${item.target_variant_id}-${item.target_product_id}-${item.manual_npr_per_credit}`}
+                                                batchId={batch.id}
+                                                item={item}
+                                                variantOptions={variantOptions}
+                                                productOptions={productOptions}
+                                                decisions={decisions}
+                                                applying={
+                                                    applyingItemId === item.id
+                                                }
+                                                onApply={() => {
+                                                    setApplyingItemId(item.id);
+                                                    apply([item.id], () =>
+                                                        setApplyingItemId(null),
+                                                    );
+                                                }}
+                                            />
+                                        </div>
                                     )}
-                                </TableCell>
-                                <TableCell>
-                                    {isPending && item.status === 'pending' ? (
-                                        <DecisionForm
-                                            batchId={batch.id}
-                                            item={item}
-                                            variantOptions={variantOptions}
-                                            productOptions={productOptions}
-                                            decisions={decisions}
-                                        />
-                                    ) : (
-                                        <Badge
-                                            variant={
-                                                item.status === 'applied'
-                                                    ? 'default'
-                                                    : 'outline'
-                                            }
-                                        >
-                                            {STATUS_LABELS[item.status]}
-                                        </Badge>
-                                    )}
-                                </TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
+                                </article>
+                            );
+                        })}
+                    </div>
+                </div>
             </PagePanel>
 
-            {confirming === 'apply' && (
+            {confirming?.action === 'apply-all' && (
                 <ConfirmDialog
-                    title={`Apply ${decidedCount} decided items?`}
+                    title={`Apply ${decidedCount} decided ${decidedCount === 1 ? 'item' : 'items'}?`}
                     description="Offers are updated, new products are created hidden, and supplier choices are re-run. Undecided items stay waiting."
                     confirmLabel="Apply"
                     onOpenChange={(open) => !open && setConfirming(null)}
                     onConfirm={() =>
-                        router.post(
-                            applyBatch.url(batch.id),
-                            {},
-                            {
-                                preserveScroll: true,
-                                onFinish: () => setConfirming(null),
-                            },
-                        )
+                        apply(undefined, () => setConfirming(null))
                     }
                 />
             )}
 
-            {confirming === 'reject' && (
+            {confirming?.action === 'apply-selected' && (
+                <ConfirmDialog
+                    title={`Apply ${confirming.itemIds.length} selected ${confirming.itemIds.length === 1 ? 'item' : 'items'}?`}
+                    description="Offers are updated, new products are created hidden, and supplier choices are re-run. Other items stay waiting."
+                    confirmLabel="Apply"
+                    onOpenChange={(open) => !open && setConfirming(null)}
+                    onConfirm={() =>
+                        apply(confirming.itemIds, () => setConfirming(null))
+                    }
+                />
+            )}
+
+            {confirming?.action === 'reject' && (
                 <ConfirmDialog
                     title="Reject this batch?"
                     description="Nothing in the catalog changes. Items will be raised again by the next scan."

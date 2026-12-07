@@ -12,8 +12,9 @@ and approves. Seeders are not used for supplier data.
 
 ## Words and text rules
 
-- Crypto is always **credits**. Never write USDT, TRX, BTC, "coin" or a token
-  name in any text. The importer rewrites coin names anyway; do not rely on it.
+- A supplier's currency is always **credits**. Never write a coin or token
+  name, ticker or "coin" in any text. The importer rewrites coin names anyway;
+  do not rely on it.
 - `product.description` is **one paragraph**, plain text, under 600
   characters. It is public.
 - Everything else for the buyer (login steps, activation, redeem codes,
@@ -71,18 +72,22 @@ The scanner bundle must be built first: `npm run build:scanner`.
 - `pattern` needs `(?<price>…)`, and `(?<name>…)` unless items are opened by
   button. An optional `(?<stock>…)` narrows where `out_of_stock` looks.
 - `scope` is `line` (one item per line of text), `message` (one per message),
-  or `buttons` (one per button label, for bots that put "Name — 2 USDT" on
+  or `buttons` (one per button label, for bots that put "Name — 2.50" on
   the buttons of a listing).
 - `key: "button"` keys items by the button's callback data, which survives
   renames; `name` keys by the normalised name. When the data also holds
-  something that changes, such as the listing page in `product:view:<id>:0`,
-  add `key_pattern` with the stable part in group 1:
-  `"^product:(?:view|oos):(\\w+)"`.
+  something that changes, such as the listing page in `item:<id>:<page>`,
+  add `key_pattern` with the stable part in group 1: `"^item:(\\w+):"`.
 - Bots often drop the price of a sold-out item. Make the price optional in
   `pattern` and set `out_of_stock`: a priceless line it matches marks a known
   offer out of stock and keeps its last cost; an unknown one is ignored.
 - Listings read from buttons cannot be forwarded to the admin bot: Telegram
   drops those buttons from forwards.
+- Sold-out items are never added to the catalog. A sold-out item that is not
+  linked yet is left out of the review batch, and approval refuses to create
+  a product or variant from one; it is raised again once a scan sees it back
+  in stock. A linked offer that sells out still updates, so the store stops
+  selling it.
 - A recipe that reads nothing is reported as broken; it never marks the
   catalog empty. Items count as missing only after two full scans without them.
 

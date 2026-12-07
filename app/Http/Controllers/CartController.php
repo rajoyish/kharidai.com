@@ -28,7 +28,7 @@ class CartController extends Controller
         // which are dead weight in a payload the shopper waits on.
         $cart->load([
             'items:id,cart_id,product_variant_id,quantity,selected_options',
-            'items.productVariant:id,product_id,name,price_npr,in_stock',
+            'items.productVariant:id,product_id,name,price_npr,in_stock,show_pricing',
             'items.productVariant.product:id,type,title,image,in_stock,has_variant_in_stock,is_visible',
         ]);
 
@@ -79,19 +79,25 @@ class CartController extends Controller
             'selected_options.size' => 'nullable|string',
         ]);
 
-        $added = DB::transaction(function () use ($request, $validated): bool {
+        $outcome = DB::transaction(function () use ($request, $validated): string {
             $userId = $request->user()->id;
             Cart::lockOwner($userId);
 
             // Keep the variant available for the foreign key until the cart line is saved.
             $variant = ProductVariant::query()
-                ->with('product:id,in_stock,has_variant_in_stock,is_visible')
+                ->with('product:id,type,in_stock,has_variant_in_stock,is_visible')
                 ->whereKey($validated['product_variant_id'])
                 ->sharedLock()
                 ->first();
 
+            // The product page still lists a price-on-request option, so the
+            // shopper goes back to it; an unavailable product's page is gone.
+            if ($variant?->product?->isPurchasable() && $variant->isPriceOnRequest()) {
+                return 'price_on_request';
+            }
+
             if (! $variant?->isPurchasable()) {
-                return false;
+                return 'unavailable';
             }
 
             $selectedOptions = $this->resolveSelectedOptions($request, $variant);
@@ -119,10 +125,16 @@ class CartController extends Controller
                 ]);
             }
 
-            return true;
+            return 'added';
         });
 
-        Inertia::flash('toast', $added
+        if ($outcome === 'price_on_request') {
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'This option is price on request. Message us to order it.']);
+
+            return redirect()->back();
+        }
+
+        Inertia::flash('toast', $outcome === 'added'
             ? ['type' => 'success', 'message' => 'Added to cart.']
             : ['type' => 'error', 'message' => 'This product is no longer available.']);
 

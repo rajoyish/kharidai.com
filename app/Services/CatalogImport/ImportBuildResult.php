@@ -15,11 +15,13 @@ final readonly class ImportBuildResult
      * @param  int  $refreshedCount  New items already waiting in an earlier batch whose proposal this import updated.
      * @param  list<string>  $heldKeys  Keys already waiting in an earlier batch as a change or a disappearance, left as they are.
      * @param  list<string>  $ignoredKeys  Keys an admin skipped before, left out because ignored items were not included.
+     * @param  list<string>  $soldOutKeys  Keys not yet in the catalog that are sold out at the supplier, left out until they are back in stock.
      */
     public function __construct(
         public ?ImportBatch $batch,
         public int $refreshedCount = 0,
         public array $heldKeys = [],
         public array $ignoredKeys = [],
+        public array $soldOutKeys = [],
     ) {}
 }

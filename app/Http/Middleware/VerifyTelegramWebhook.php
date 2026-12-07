@@ -55,6 +55,8 @@ class VerifyTelegramWebhook
 
         return $this->identity->isAdminTelegramId($source['from']['id'] ?? null)
             && is_array($chat)
-            && ($chat['type'] ?? null) === 'private';
+            && ($chat['type'] ?? null) === 'private'
+            // A private chat's id is the user's own; anything else is not the admin's chat.
+            && $this->identity->isAdminTelegramId($chat['id'] ?? null);
     }
 }

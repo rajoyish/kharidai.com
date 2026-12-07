@@ -91,7 +91,10 @@ state, not a bug to report.
 `PATH`. Both scripts resolve their interpreter themselves. `ssr-server.sh` probes
 `/opt/cpanel/ea-nodejs*/bin/node` and `~/nodevenv/*/*/bin/node` (override with
 `NODE_BIN`); `scheduler.sh` does the same for `php` (override with `PHP_BIN`).
-Never assume a bare `node` or `php` is on the path.
+Never assume a bare `node` or `php` is on the path. The Telegram supplier scanner
+also runs on the server's Node from the scheduler cron: set
+`TELEGRAM_SCANNER_NODE_BIN` if scans fail with `NODE_MISSING` (see the
+`supplier-scanning` skill).
 
 **A restart is part of every deploy.** The SSR process is long-lived and holds the
 old bundle in memory, so shipping a new bundle without `ssr-server.sh restart`

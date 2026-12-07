@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\DB;
  * Compares a supplier's catalog with what the store already knows and saves
  * the differences as an import batch for review.
  *
- * - An item never linked to the catalog is **new**, unless an admin skipped it
+ * - An item never linked to the catalog is **new**, unless it is sold out at
+ *   the supplier (left out until it is back in stock), an admin skipped it
  *   before (raised again only when ignored items are included) or it already
  *   waits in another pending batch. A new item already waiting takes this
  *   import's supplier fields, and its proposed listing when this import
@@ -79,6 +80,7 @@ class ImportBatchBuilder
         $refreshes = [];
         $heldKeys = [];
         $ignoredKeys = [];
+        $soldOutKeys = [];
 
         foreach ($items as $item) {
             $key = mb_substr(trim((string) $item['key']), 0, 191);
@@ -103,6 +105,12 @@ class ImportBatchBuilder
             }
 
             if ($offer === null || $offer->product_variant_id === null) {
+                if (! (bool) $item['in_stock']) {
+                    $soldOutKeys[] = $key;
+
+                    continue;
+                }
+
                 $rows[] = $this->newRow($key, $item);
 
                 continue;
@@ -124,13 +132,13 @@ class ImportBatchBuilder
                 });
         }
 
-        return DB::transaction(function () use ($supplier, $source, $creator, $rows, $refreshes, $heldKeys, $ignoredKeys): ImportBuildResult {
+        return DB::transaction(function () use ($supplier, $source, $creator, $rows, $refreshes, $heldKeys, $ignoredKeys, $soldOutKeys): ImportBuildResult {
             $refreshedCount = collect($refreshes)
                 ->filter(fn (array $refresh): bool => $this->refreshPending(...$refresh))
                 ->count();
 
             if ($rows === []) {
-                return new ImportBuildResult(null, $refreshedCount, $heldKeys, $ignoredKeys);
+                return new ImportBuildResult(null, $refreshedCount, $heldKeys, $ignoredKeys, $soldOutKeys);
             }
 
             $batch = ImportBatch::create([
@@ -143,7 +151,7 @@ class ImportBatchBuilder
             $batch->items()->createMany($rows);
             ImportBatchCreated::dispatch($batch);
 
-            return new ImportBuildResult($batch, $refreshedCount, $heldKeys, $ignoredKeys);
+            return new ImportBuildResult($batch, $refreshedCount, $heldKeys, $ignoredKeys, $soldOutKeys);
         });
     }
 

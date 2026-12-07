@@ -153,6 +153,7 @@ class ScanSupplier
      */
     private function fail(Supplier $supplier, array $outcome, string $code, string $message, bool $dryRun, ?int $waitSeconds = null): array
     {
+        $message = $this->withoutSupplierSecrets($supplier, $message);
         $outcome = [...$outcome, 'error_code' => $code, 'error' => $message];
 
         if ($dryRun) {
@@ -181,6 +182,34 @@ class ScanSupplier
         );
 
         return $outcome;
+    }
+
+    /**
+     * The bot username and the scan recipe are stored encrypted and never shown
+     * again, but Telegram's errors and the scanner's own can quote them. The
+     * error is saved in plain text, sent to the admin bot and shown on the
+     * supplier page, so every such value is masked first.
+     */
+    private function withoutSupplierSecrets(Supplier $supplier, string $message): string
+    {
+        $username = ltrim((string) $supplier->telegram_bot_username, '@');
+        $secrets = [$username];
+
+        $recipe = $supplier->scan_recipe ?? [];
+        // These hold one of a few fixed words ("message", "buttons", "name"…),
+        // not anything about the supplier; masking them would garble messages
+        // such as "read no items from 3 message(s)".
+        unset($recipe['extract']['scope'], $recipe['extract']['key']);
+        array_walk_recursive($recipe, function (mixed $value) use (&$secrets): void {
+            $secrets[] = (string) $value;
+        });
+
+        // Short values such as "1" or "line" are too common to be telling, and
+        // masking them would garble the rest of the message.
+        $secrets = array_filter(array_unique($secrets), fn (string $secret): bool => mb_strlen($secret) >= 4);
+        usort($secrets, fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
+
+        return str_ireplace($secrets, '[hidden]', $message);
     }
 
     private function nextScanAt(): CarbonInterface

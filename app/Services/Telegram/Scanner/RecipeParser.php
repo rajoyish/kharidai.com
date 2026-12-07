@@ -15,7 +15,7 @@ use App\Services\CatalogImport\CreditTextSanitizer;
  *       "pattern": "^(?<name>.+?)\\s+[-–]\\s+(?<price>[\\d.,]+)",
  *       "out_of_stock": "sold out|out of stock|❌",
  *       "key": "name",                         // or "button": the item's button (the one that opened it, or its label's)
- *       "key_pattern": "^product:view:(\\w+)"  // optional: the stable part of the button's data, in group 1
+ *       "key_pattern": "^item:(\\w+):"         // optional: the stable part of the button's data, in group 1
  *     },
  *     "credits_per_unit": "1"                  // credits per unit of the bot's price
  *

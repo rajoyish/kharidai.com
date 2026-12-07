@@ -6,6 +6,7 @@ use App\Services\CatalogImport\ImportBatchSchema;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 #[Signature('suppliers:validate-batch {file : Path to the enriched JSON file}')]
@@ -49,6 +50,12 @@ class ValidateSupplierBatch extends Command
         }
 
         $this->components->info(count($validated['items']).' items passed the admin import validation.');
+
+        $soldOut = count(array_filter($validated['items'], fn (array $item): bool => ! $item['in_stock']));
+
+        if ($soldOut > 0) {
+            $this->components->warn($soldOut.' '.Str::plural('item', $soldOut).' '.($soldOut === 1 ? 'is' : 'are').' sold out: '.($soldOut === 1 ? 'it only updates an offer' : 'they only update offers').' already linked to the catalog and never '.($soldOut === 1 ? 'becomes a new product or variant' : 'become new products or variants').'.');
+        }
 
         return self::SUCCESS;
     }

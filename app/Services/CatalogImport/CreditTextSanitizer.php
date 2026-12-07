@@ -11,7 +11,11 @@ namespace App\Services\CatalogImport;
  */
 class CreditTextSanitizer
 {
-    private const COIN_PATTERN = '/\b(?:USDT|USDC|BUSD|TUSD|DAI|BTC|ETH|TRX|TON|BNB|LTC|SOL|XMR|DOGE|tethers?|bitcoins?|ethereum|ether|tron|toncoin|litecoin|cryptocurrenc(?:y|ies)|crypto)\b/iu';
+    /**
+     * Coins and stablecoins, the common misspelling "USTD", the token networks
+     * suppliers name next to a price, and the exchanges they pay through.
+     */
+    private const COIN_PATTERN = '/\b(?:USDT|USTD|USDC|BUSD|TUSD|DAI|BTC|ETH|TRX|TON|BNB|LTC|SOL|XMR|XRP|DOGE|AVAX|MATIC|SHIB|(?:TRC|ERC|BEP)-?20|tethers?|bitcoins?|ethereum|ether|tron|toncoin|litecoin|stablecoins?|blockchain|binance|bybit|okx|kucoin|cryptocurrenc(?:y|ies)|crypto)\b/iu';
 
     public function clean(string $text): string
     {

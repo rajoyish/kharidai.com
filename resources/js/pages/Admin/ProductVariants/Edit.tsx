@@ -257,9 +257,9 @@ export default function EditVariant({
                                     </Label>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    Services are negotiated after completion, so
-                                    their price is hidden by default. Turn this
-                                    on to display this variant's price publicly.
+                                    {product.type === 'service'
+                                        ? "Services are priced after the work is scoped, so their price is hidden by default. Turn this on to show this variant's price publicly."
+                                        : 'Turn this off to sell the variant as price on request: the storefront shows no price for it and leaves it out of the starting price.'}
                                 </p>
                             </div>
 

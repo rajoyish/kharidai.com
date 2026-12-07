@@ -4,6 +4,7 @@ import { Observer } from 'gsap/Observer';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
+import { ImagePlaceholder } from '@/components/image-placeholder';
 import { buttonVariants } from '@/components/ui/button';
 import { horizontalLoop } from '@/lib/horizontal-loop';
 import { LINK_PREFETCH } from '@/lib/prefetch';
@@ -369,7 +370,7 @@ export function ProductMarquee({
                                 >
                                     <span className="relative size-12 shrink-0 md:size-14">
                                         <span className="block size-full overflow-hidden rounded-full bg-muted">
-                                            {product.image && (
+                                            {product.image ? (
                                                 <img
                                                     // The thumbnail is a few KB;
                                                     // the full upload is hundreds.
@@ -382,9 +383,15 @@ export function ProductMarquee({
                                                     fetchPriority="low"
                                                     className="size-full object-cover"
                                                 />
+                                            ) : (
+                                                <ImagePlaceholder
+                                                    title={product.title}
+                                                    show="initial"
+                                                    className="size-full text-xl md:text-2xl"
+                                                />
                                             )}
                                         </span>
-                                        {product.image && <MarqueeCrown />}
+                                        <MarqueeCrown />
                                     </span>
                                     <span className="text-lg font-semibold whitespace-nowrap text-card-foreground md:text-2xl">
                                         {product.title}

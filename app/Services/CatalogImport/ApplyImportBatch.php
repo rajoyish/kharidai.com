@@ -30,6 +30,8 @@ use RuntimeException;
  * - **New** items are linked to an existing variant, or become a new variant
  *   or a new hidden product, priced by the supplier's pricing rule (or the
  *   item's override). Purchase-only instructions become an unpublished guide.
+ *   Nothing is created from an item sold out at the supplier: it stays
+ *   pending until a later scan or upload sees it back in stock.
  *   Plans of one new product share it: a new-product item whose proposed
  *   title and type match a product this batch already created becomes
  *   another variant of that product.
@@ -41,6 +43,15 @@ use RuntimeException;
  */
 class ApplyImportBatch
 {
+    /**
+     * Product signature => the variant a new-product item of the running batch
+     * created, so later items with the same proposed product join it. Built
+     * once per run instead of re-reading every applied item for each one.
+     *
+     * @var array<string, int>|null
+     */
+    private ?array $variantsBySignature = null;
+
     public function __construct(
         private readonly ActiveOfferSelector $selector,
         private readonly SupplierPricingRule $pricingRule,
@@ -48,11 +59,12 @@ class ApplyImportBatch
     ) {}
 
     /**
-     * Apply every pending item that has a decision.
+     * Apply every pending item that has a decision, or only the given items.
      *
+     * @param  list<int>|null  $itemIds  Limit the run to these items of the batch.
      * @return array{applied: int, skipped: int, failed: int, undecided: int}
      */
-    public function apply(ImportBatch $batch, User $admin): array
+    public function apply(ImportBatch $batch, User $admin, ?array $itemIds = null): array
     {
         $counts = ['applied' => 0, 'skipped' => 0, 'failed' => 0, 'undecided' => 0];
 
@@ -61,8 +73,15 @@ class ApplyImportBatch
         }
 
         $batch->loadMissing('supplier');
+        $this->variantsBySignature = null;
 
-        foreach ($batch->items()->where('status', ImportItemStatus::Pending)->get() as $item) {
+        $items = $batch->items()
+            ->where('status', ImportItemStatus::Pending)
+            ->when($itemIds !== null, fn ($query) => $query->whereKey($itemIds))
+            ->orderBy('id')
+            ->get();
+
+        foreach ($items as $item) {
             if ($item->decision === null) {
                 $counts['undecided']++;
 
@@ -103,14 +122,19 @@ class ApplyImportBatch
                 ImportItemDecision::Skip => $this->skip($item),
                 ImportItemDecision::Apply => $this->recordChange($item),
                 ImportItemDecision::Link => $this->link($item, $this->targetVariant($item), $admin),
-                ImportItemDecision::NewVariant => $this->link($item, $this->createVariant($item, $this->targetProduct($item), $admin), $admin),
-                ImportItemDecision::NewProduct => $this->link($item, $this->createVariant($item, $this->productCreatedByBatchFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
+                ImportItemDecision::NewVariant => $this->link($item, $this->createVariant($this->assertInStock($item), $this->targetProduct($item), $admin), $admin),
+                ImportItemDecision::NewProduct => $this->link($item, $this->createVariant($this->assertInStock($item), $this->productCreatedByBatchFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
                 null => throw new RuntimeException('Choose what to do with this item.'),
             });
         } catch (RuntimeException $exception) {
-            $item->update(['error' => $exception->getMessage()]);
+            // The column holds 255 characters; a longer message would fail the save.
+            $item->update(['error' => mb_substr($exception->getMessage(), 0, 255)]);
 
             return 'failed';
+        }
+
+        if ($item->decision === ImportItemDecision::NewProduct && $variant !== null) {
+            $this->variantsBySignature[$this->proposedSignature($item)] ??= $variant->id;
         }
 
         $isSkip = $item->decision === ImportItemDecision::Skip;
@@ -267,27 +291,52 @@ class ApplyImportBatch
     }
 
     /**
+     * Only an item the supplier has in stock may add a product or a variant.
+     */
+    private function assertInStock(ImportBatchItem $item): ImportBatchItem
+    {
+        if (! (bool) ($item->payload['in_stock'] ?? false)) {
+            throw new RuntimeException('Sold out at the supplier. It can be added once a scan or upload shows it back in stock.');
+        }
+
+        return $item;
+    }
+
+    /**
      * The product an earlier new-product item of this batch created for the
      * same proposed title and type, if it still exists.
      */
     private function productCreatedByBatchFor(ImportBatchItem $item): ?Product
     {
-        $proposed = $item->payload['product'] ?? [];
-        $signature = $this->productSignature($proposed['title'] ?? $item->payload['name'], $proposed['type'] ?? null);
+        if ($this->variantsBySignature === null) {
+            $this->variantsBySignature = [];
 
-        $variantId = $item->batch->items()
-            ->where('status', ImportItemStatus::Applied)
-            ->where('decision', ImportItemDecision::NewProduct)
-            ->whereKeyNot($item->id)
-            ->whereNotNull('target_variant_id')
-            ->get(['id', 'payload', 'target_variant_id'])
-            ->first(fn (ImportBatchItem $sibling): bool => $this->productSignature(
-                $sibling->payload['product']['title'] ?? $sibling->payload['name'],
-                $sibling->payload['product']['type'] ?? null,
-            ) === $signature)
-            ?->target_variant_id;
+            $item->batch->items()
+                ->where('status', ImportItemStatus::Applied)
+                ->where('decision', ImportItemDecision::NewProduct)
+                ->whereNotNull('target_variant_id')
+                ->orderBy('id')
+                ->get(['id', 'payload', 'target_variant_id'])
+                ->each(function (ImportBatchItem $sibling): void {
+                    $this->variantsBySignature[$this->proposedSignature($sibling)] ??= (int) $sibling->target_variant_id;
+                });
+        }
 
-        return $variantId === null ? null : ProductVariant::query()->find($variantId)?->product;
+        $signature = $this->proposedSignature($item);
+        $variantId = $this->variantsBySignature[$signature] ?? null;
+        $product = $variantId === null ? null : ProductVariant::query()->with('product')->find($variantId)?->product;
+
+        // Deleted since: let the product this item creates take its place.
+        if ($product === null) {
+            unset($this->variantsBySignature[$signature]);
+        }
+
+        return $product;
+    }
+
+    private function proposedSignature(ImportBatchItem $item): string
+    {
+        return $this->productSignature($item->payload['product']['title'] ?? $item->payload['name'], $item->payload['product']['type'] ?? null);
     }
 
     private function productSignature(mixed $title, mixed $type): string

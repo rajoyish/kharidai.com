@@ -49,10 +49,10 @@ it('ignores malformed messages and zero prices', function () {
 });
 
 it('reads prices from button labels, keyed by the stable part of each button', function () {
-    $extract = ['scope' => 'buttons', 'pattern' => '^(?<name>.+?)\s+—\s+(?<price>[\d.]+)\s*USDT$', 'key' => 'button', 'key_pattern' => '^product:view:(\w+):'];
-    $listing = fn (string $page): array => ['text' => 'Available Products', 'buttons' => [
-        [['text' => 'Chatgpt 30D plus — 2 USDT', 'data' => base64_encode("product:view:abc123:{$page}")]],
-        [['text' => 'Next ➡️', 'data' => base64_encode('products:page:1')]],
+    $extract = ['scope' => 'buttons', 'pattern' => '^(?<name>.+?)\s+—\s+(?<price>[\d.]+)\s*pts$', 'key' => 'button', 'key_pattern' => '^item:(\w+):'];
+    $listing = fn (string $page): array => ['text' => 'Price list', 'buttons' => [
+        [['text' => 'Chatgpt 30D plus — 2 pts', 'data' => base64_encode("item:abc123:{$page}")]],
+        [['text' => 'More', 'data' => base64_encode('list:1')]],
     ]];
 
     $onFirstPage = parseMessages($extract, [$listing('0')]);
@@ -69,8 +69,8 @@ it('refuses a recipe with an unknown scope or a broken key pattern', function ()
 
 it('reads a sold-out line without a price, and skips any other priceless line', function () {
     $items = parseMessages(
-        ['pattern' => '^(?:❌\s*)?(?<name>.+?)\s+—\s+(?:(?<price>[\d.]+)\s*USDT|Out of stock|Ask us)$', 'out_of_stock' => 'Out of stock'],
-        [['text' => "Netflix — 2 USDT\n❌ Spotify — Out of stock\nCanva — Ask us"]],
+        ['pattern' => '^(?:❌\s*)?(?<name>.+?)\s+—\s+(?:(?<price>[\d.]+)\s*pts|Out of stock|Ask us)$', 'out_of_stock' => 'Out of stock'],
+        [['text' => "Netflix — 2 pts\n❌ Spotify — Out of stock\nCanva — Ask us"]],
     );
 
     expect($items)->toBe([

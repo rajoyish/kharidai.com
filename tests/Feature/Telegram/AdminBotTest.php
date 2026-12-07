@@ -82,6 +82,7 @@ it('silently ignores updates that are not from the admin\'s private chat', funct
     'wrong secret header' => ['path-token', 'wrong', botMessage(['text' => '/batches'])],
     'another user' => ['path-token', 'hook-secret', botMessage(['text' => '/menu'], 999)],
     'a group chat' => ['path-token', 'hook-secret', ['update_id' => 3, 'message' => ['from' => ['id' => ADMIN_TELEGRAM_ID], 'chat' => ['id' => -5, 'type' => 'group'], 'text' => '/menu']]],
+    'another private chat' => ['path-token', 'hook-secret', ['update_id' => 4, 'message' => ['from' => ['id' => ADMIN_TELEGRAM_ID], 'chat' => ['id' => 999, 'type' => 'private'], 'text' => '/menu']]],
 ]);
 
 it('ignores every update while the bot is switched off', function () {
