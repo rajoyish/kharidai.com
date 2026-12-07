@@ -60,7 +60,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // JSON for the API, and for useHttp calls from a page (they ask for
+        // JSON and are not Inertia visits), so a 422, 419 or 500 reaches
+        // them as data instead of a redirect or an HTML error page.
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            fn (Request $request) => $request->is('api/*') || ($request->expectsJson() && ! $request->inertia()),
         );
     })->create();

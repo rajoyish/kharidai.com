@@ -2,18 +2,22 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Supplier;
 use App\Services\CatalogImport\ImportBatchSchema;
+use App\Services\CatalogImport\ImportFileCheck;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-#[Signature('suppliers:validate-batch {file : Path to the enriched JSON file}')]
+/**
+ * The same check as "Check file" in Admin → Imports (see ImportFileCheck).
+ */
+#[Signature('suppliers:validate-batch {file : Path to the enriched JSON file} {--supplier= : Supplier id: also warn about keys that supplier is not known to list}')]
 #[Description('Validate a supplier import file against the admin upload rules without creating a batch.')]
 class ValidateSupplierBatch extends Command
 {
-    public function handle(ImportBatchSchema $schema): int
+    public function handle(ImportFileCheck $checker): int
     {
         $path = (string) $this->argument('file');
 
@@ -31,30 +35,42 @@ class ValidateSupplierBatch extends Command
             return self::FAILURE;
         }
 
-        $data = json_decode((string) file_get_contents($path), true);
+        $supplier = null;
 
-        if (! is_array($data)) {
-            $this->components->error('The file is not valid JSON.');
+        if (filled($this->option('supplier'))) {
+            $supplier = Supplier::query()->find($this->option('supplier'));
+
+            if ($supplier === null) {
+                $this->components->error('No supplier has that id.');
+
+                return self::FAILURE;
+            }
+        }
+
+        try {
+            $data = $checker->decode((string) file_get_contents($path));
+        } catch (ValidationException $exception) {
+            $this->components->error($exception->getMessage());
 
             return self::FAILURE;
         }
 
-        try {
-            $validated = $schema->validate($data);
-        } catch (ValidationException $exception) {
-            foreach ($exception->validator->errors()->all() as $error) {
-                $this->components->error($error);
+        $report = $checker->check($data, $supplier);
+
+        if (! $report['passed']) {
+            foreach ($report['errors'] as $group) {
+                foreach ($group['messages'] as $message) {
+                    $this->components->error($message);
+                }
             }
 
             return self::FAILURE;
         }
 
-        $this->components->info(count($validated['items']).' items passed the admin import validation.');
+        $this->components->info($report['items_count'].' items passed the admin import validation.');
 
-        $soldOut = count(array_filter($validated['items'], fn (array $item): bool => ! $item['in_stock']));
-
-        if ($soldOut > 0) {
-            $this->components->warn($soldOut.' '.Str::plural('item', $soldOut).' '.($soldOut === 1 ? 'is' : 'are').' sold out: '.($soldOut === 1 ? 'it only updates an offer' : 'they only update offers').' already linked to the catalog and never '.($soldOut === 1 ? 'becomes a new product or variant' : 'become new products or variants').'.');
+        foreach ($report['warnings'] as $warning) {
+            $this->components->warn($warning);
         }
 
         return self::SUCCESS;

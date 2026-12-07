@@ -4,6 +4,7 @@ namespace App\Services\CatalogImport;
 
 use App\Http\Controllers\Admin\WalletTopUpController;
 use App\Models\Category;
+use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -42,6 +43,12 @@ class ImportBatchSchema
 
     public const DESCRIPTION_MAX_LENGTH = 600;
 
+    /**
+     * What an export writes into `product.description` for the agent to
+     * replace. A file still holding it was not enriched, so it is refused.
+     */
+    public const DESCRIPTION_PLACEHOLDER = 'TODO: one paragraph for the product page. No coin names: say "credits".';
+
     public function __construct(private readonly CreditTextSanitizer $sanitizer) {}
 
     /**
@@ -67,7 +74,11 @@ class ImportBatchSchema
             'items.*.product' => 'required|array',
             'items.*.product.title' => 'required|string|max:255',
             'items.*.product.type' => 'nullable|in:digital,physical,service',
-            'items.*.product.description' => ['required', 'string', 'max:'.self::DESCRIPTION_MAX_LENGTH, 'not_regex:/\R\s*\R/u'],
+            'items.*.product.description' => ['required', 'string', 'max:'.self::DESCRIPTION_MAX_LENGTH, 'not_regex:/\R\s*\R/u', function (string $attribute, mixed $value, Closure $fail): void {
+                if (is_string($value) && preg_match('/^\s*TODO\s*:/i', $value) === 1) {
+                    $fail('Item :position: product.description still holds the export\'s TODO. Write the paragraph for the product page.');
+                }
+            }],
             'items.*.product.seo_title' => 'nullable|string|max:255',
             'items.*.product.seo_description' => 'nullable|string|max:500',
             'items.*.product.category_slugs' => 'nullable|array|list|max:20',

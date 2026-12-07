@@ -1,32 +1,18 @@
-import { Link, useForm } from '@inertiajs/react';
-import {
-    show as showImport,
-    store as storeImport,
-} from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { Link } from '@inertiajs/react';
+import { show as showImport } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { CatalogExportCard } from '@/components/imports/catalog-export-card';
+import type {
+    CatalogExport,
+    ExportSupplier,
+} from '@/components/imports/catalog-export-card';
+import { CheckUploadCard } from '@/components/imports/check-upload-card';
+import { EnrichLocallyCard } from '@/components/imports/enrich-locally-card';
+import type { CategoryReference } from '@/components/imports/enrich-locally-card';
 import { PagePanel } from '@/components/page-panel';
 import { PaginationLinks } from '@/components/pagination-links';
 import type { PaginationLink } from '@/components/pagination-links';
-import { FormField } from '@/components/procurement/form-field';
 import { SeoHead } from '@/components/seo-head';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import {
     Table,
     TableBody,
@@ -60,20 +46,16 @@ const createdAt = new Intl.DateTimeFormat('en-GB', {
 export default function ImportsIndex({
     batches,
     suppliers,
+    exports,
+    categories,
+    scannerBlockedReason,
 }: {
     batches: { data: BatchRow[]; links: PaginationLink[] };
-    suppliers: { id: number; name: string }[];
+    suppliers: ExportSupplier[];
+    scannerBlockedReason: string | null;
+    exports: CatalogExport[];
+    categories: CategoryReference[];
 }) {
-    const upload = useForm<{
-        supplier_id: string;
-        file: File | null;
-        include_ignored: boolean;
-    }>({
-        supplier_id: '',
-        file: null,
-        include_ignored: false,
-    });
-
     return (
         <>
             <SeoHead title="Imports" />
@@ -81,108 +63,23 @@ export default function ImportsIndex({
             <PagePanel
                 eyebrow="Catalog"
                 title="Imports"
-                description="Supplier catalogs waiting for review. Nothing reaches the store until you approve it."
+                description="Export a supplier catalog, enrich it locally, check and upload it, then review. Nothing reaches the store until you approve it."
                 variant="transparent"
             >
                 <div className="flex flex-col gap-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Upload a catalog file</CardTitle>
-                            <CardDescription>
-                                A JSON file in import schema version 1, usually
-                                written by a local agent with{' '}
-                                <code>php artisan suppliers:export-batch</code>.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <form
-                                className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    upload.post(storeImport.url(), {
-                                        forceFormData: true,
-                                    });
-                                }}
-                            >
-                                <FormField
-                                    id="import_supplier_id"
-                                    label="Supplier"
-                                    error={upload.errors.supplier_id}
-                                >
-                                    <Select
-                                        value={upload.data.supplier_id}
-                                        onValueChange={(value) =>
-                                            upload.setData(
-                                                'supplier_id',
-                                                String(value),
-                                            )
-                                        }
-                                    >
-                                        <SelectTrigger id="import_supplier_id">
-                                            <SelectValue placeholder="Choose a supplier" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {suppliers.map((supplier) => (
-                                                <SelectItem
-                                                    key={supplier.id}
-                                                    value={String(supplier.id)}
-                                                >
-                                                    {supplier.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </FormField>
-                                <FormField
-                                    id="import_file"
-                                    label="JSON file"
-                                    error={upload.errors.file}
-                                >
-                                    <Input
-                                        id="import_file"
-                                        type="file"
-                                        accept="application/json,.json"
-                                        onChange={(event) =>
-                                            upload.setData(
-                                                'file',
-                                                event.target.files?.[0] ?? null,
-                                            )
-                                        }
-                                    />
-                                </FormField>
-                                <Button
-                                    type="submit"
-                                    disabled={upload.processing}
-                                >
-                                    Upload
-                                </Button>
-                                <div className="flex items-start gap-2 sm:col-span-3">
-                                    <Checkbox
-                                        id="import_include_ignored"
-                                        checked={upload.data.include_ignored}
-                                        onCheckedChange={(checked) =>
-                                            upload.setData(
-                                                'include_ignored',
-                                                checked === true,
-                                            )
-                                        }
-                                    />
-                                    <Label
-                                        htmlFor="import_include_ignored"
-                                        className="grid gap-0.5 font-normal"
-                                    >
-                                        Include items skipped before
-                                        <span className="text-xs text-muted-foreground">
-                                            Items you skipped in an earlier
-                                            batch are left out unless this is
-                                            ticked.
-                                        </span>
-                                    </Label>
-                                </div>
-                            </form>
-                        </CardContent>
-                    </Card>
+                    <CatalogExportCard
+                        suppliers={suppliers}
+                        exports={exports}
+                        scannerBlockedReason={scannerBlockedReason}
+                    />
+                    <EnrichLocallyCard
+                        categories={categories}
+                        exports={exports}
+                    />
 
+                    <CheckUploadCard suppliers={suppliers} />
+
+                    <h2 className="text-lg font-semibold">4. Review batches</h2>
                     <Table>
                         <TableHeader>
                             <TableRow>
