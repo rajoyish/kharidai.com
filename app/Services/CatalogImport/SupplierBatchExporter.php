@@ -176,13 +176,16 @@ class SupplierBatchExporter
      * items by key.
      *
      * @param  list<array{key: string, name: string, cost_credits: string, in_stock: bool}>  $items
-     * @return array{schema_version: int, full_catalog: bool, items: list<array<string, mixed>>}
+     * @return array{schema_version: int, full_catalog: bool, categories: list<array{name: string, type: string|null}>, items: list<array<string, mixed>>}
      */
     public function file(array $items, bool $isFullCatalog): array
     {
         return [
             'schema_version' => ImportBatchSchema::VERSION,
             'full_catalog' => $isFullCatalog,
+            // Categories the items need that a site may not have yet:
+            // {"name": "…", "type": "digital"}. Created on approval.
+            'categories' => [],
             'items' => array_map(function (array $item): array {
                 $cleaned = $this->sanitizer->cleanAll($item);
 

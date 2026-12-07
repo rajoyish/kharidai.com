@@ -169,12 +169,14 @@ it('rejects a category slug that does not exist or has the wrong product type', 
     $this->actingAs($admin)->post(route('admin.imports.store'), [
         'supplier_id' => $supplier->id,
         'file' => importFile([$item]),
-    ])->assertSessionHasErrors(['file' => "Item 1: category {$slug} is missing or incompatible with digital. Check Admin → Categories."]);
+    ])->assertSessionHasErrors(['file' => $categoryType === null
+        ? "Item 1: category {$slug} does not exist. Use a slug from categories.json, or declare it in the file's categories list with a name and type."
+        : "Item 1: category {$slug} matches the existing physical category {$slug}, which a digital product cannot use. Use another category, or a name that does not match it."]);
 
     expect(ImportBatch::query()->count())->toBe(0);
 })->with(['unknown' => [null], 'wrong type' => ['physical']]);
 
-it('keeps a new product pending, with nothing written, if its category has changed since review', function (Closure $categorySlug) {
+it('keeps a new product pending, with nothing written, if its category has changed since review', function (Closure $categorySlug, string $error) {
     $admin = User::factory()->create(['is_admin' => true]);
     $supplier = Supplier::factory()->create();
     WalletTopUp::factory()->for($supplier)->create();
@@ -185,14 +187,14 @@ it('keeps a new product pending, with nothing written, if its category has chang
     $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch))->assertRedirect();
 
     expect($item->refresh()->status)->toBe(ImportItemStatus::Pending)
-        ->and($item->error)->toBe("Categories missing or incompatible with this product type: {$slug}.")
+        ->and($item->error)->toBe(str_replace(':slug', $slug, $error))
         ->and(Product::query()->count())->toBe(0)
         ->and(ProductVariant::query()->count())->toBe(0)
         ->and(SupplierOffer::query()->count())->toBe(0)
         ->and($item->batch->refresh()->status)->toBe(ImportBatchStatus::Pending);
 })->with([
-    'removed' => [fn (): string => 'removed-category'],
-    'retyped to physical' => [fn (): string => Category::factory()->create(['type' => 'physical'])->slug],
+    'removed' => [fn (): string => 'removed-category', 'Category :slug no longer exists.'],
+    'retyped to physical' => [fn (): string => Category::factory()->create(['type' => 'physical'])->slug, 'Category :slug is physical, which a digital product cannot use.'],
 ]);
 
 it('creates one hidden product from several plans, sharing categories, without rounding days into months', function () {
@@ -774,3 +776,136 @@ it('keeps a new product pending, with nothing created, when the item has sold ou
         ->and(ProductVariant::query()->count())->toBe(0)
         ->and(SupplierOffer::query()->count())->toBe(0);
 })->with(['new product' => ['new_product'], 'new variant' => ['new_variant']]);
+
+/**
+ * @param  list<array<string, mixed>>  $categories
+ * @param  list<array<string, mixed>>  $items
+ */
+function importFileWithCategories(array $categories, array $items): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent('batch.json', (string) json_encode([
+        'schema_version' => 1,
+        'full_catalog' => false,
+        'categories' => $categories,
+        'items' => $items,
+    ]));
+}
+
+/**
+ * @param  list<string>  $slugs
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function importItemInCategories(string $key, array $slugs, array $overrides = []): array
+{
+    $item = importItem(['key' => $key, 'name' => $key, ...$overrides]);
+    $item['product']['category_slugs'] = $slugs;
+
+    return $item;
+}
+
+it('creates a declared category once, on approval, for every new product that uses it', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $file = importFileWithCategories([['name' => 'CAD & 3D Design', 'type' => 'digital']], [
+        importItemInCategories('autodesk-12m', ['cad-3d-design'], ['product' => ['title' => 'Autodesk', 'type' => 'digital', 'description' => 'Design software.']]),
+        importItemInCategories('blender-pro', ['cad-3d-designs'], ['product' => ['title' => 'Blender Studio', 'type' => 'digital', 'description' => '3D software.']]),
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.imports.store'), ['supplier_id' => $supplier->id, 'file' => $file])->assertRedirect();
+    expect(Category::query()->count())->toBe(0);
+
+    $batch = ImportBatch::query()->sole();
+    $this->patch(route('admin.imports.items.bulk-update', $batch), ['item_ids' => $batch->items()->pluck('id')->all(), 'decision' => 'new_product'])->assertSessionHasNoErrors();
+    $this->post(route('admin.imports.apply', $batch))->assertRedirect();
+
+    $category = Category::query()->sole();
+    expect($category->name)->toBe('CAD & 3D Design')
+        ->and($category->slug)->toBe('cad-3d-design')
+        ->and($category->type?->value)->toBe('digital')
+        ->and($category->products()->pluck('title')->sort()->values()->all())->toBe(['Autodesk', 'Blender Studio']);
+});
+
+it('matches a differently spelled or declared category to the existing one instead of duplicating it', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $existing = Category::factory()->create(['name' => 'AI Subscriptions', 'slug' => 'ai-subscriptions', 'type' => 'digital']);
+    $file = importFileWithCategories([['name' => 'AI subscription', 'type' => 'digital']], [
+        importItemInCategories('grok', ['ai-subscription']),
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.check'), ['supplier_id' => $supplier->id, 'file' => $file])
+        ->assertJsonPath('passed', true)
+        ->assertJsonPath('warnings', ['Matched to existing categories instead of creating duplicates: ai-subscription → ai-subscriptions.']);
+    $this->post(route('admin.imports.store'), ['supplier_id' => $supplier->id, 'file' => $file])->assertRedirect();
+    $item = ImportBatchItem::query()->sole();
+    $item->update(['decision' => ImportItemDecision::NewProduct]);
+    $this->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect($item->payload['product']['category_slugs'])->toBe(['ai-subscriptions'])
+        ->and($item->payload['product']['new_categories'])->toBe([])
+        ->and(Category::query()->sole()->is($existing))->toBeTrue()
+        ->and($existing->products()->count())->toBe(1);
+});
+
+it('uses a category an admin made after the upload rather than creating a second one', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $this->actingAs($admin)->post(route('admin.imports.store'), [
+        'supplier_id' => $supplier->id,
+        'file' => importFileWithCategories([['name' => 'Online Learning', 'type' => 'digital']], [importItemInCategories('udemy', ['online-learning'])]),
+    ]);
+    $made = Category::factory()->create(['name' => 'Online learning', 'type' => null]);
+    $item = ImportBatchItem::query()->sole();
+    $item->update(['decision' => ImportItemDecision::NewProduct]);
+
+    $this->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect(Category::query()->sole()->is($made))->toBeTrue()
+        ->and($made->products()->count())->toBe(1);
+});
+
+it('creates no category for an item that is skipped', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    $this->actingAs($admin)->post(route('admin.imports.store'), [
+        'supplier_id' => $supplier->id,
+        'file' => importFileWithCategories([['name' => 'Business Messaging', 'type' => 'digital']], [importItemInCategories('wapio', ['business-messaging'])]),
+    ]);
+    $item = ImportBatchItem::query()->sole();
+    $item->update(['decision' => ImportItemDecision::Skip]);
+
+    $this->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect(Category::query()->count())->toBe(0);
+});
+
+it('reports the categories a file would create', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.check'), ['file' => importFileWithCategories([['name' => 'Business Messaging', 'type' => 'digital']], [importItemInCategories('wapio', ['business-messaging'])])])
+        ->assertJsonPath('warnings', ['1 new category, created when a new product using it is approved: Business Messaging (digital).']);
+});
+
+it('rejects a declared category whose type does not fit the product', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.check'), ['file' => importFileWithCategories([['name' => 'Web Development', 'type' => 'service']], [importItemInCategories('site', ['web-development'])])])
+        ->assertJsonPath('passed', false)
+        ->assertJsonPath('errors.0.messages', ['Item 1: the declared category Web Development is service, which a digital product cannot use.']);
+});
+
+it('rejects a category declared twice under two spellings', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.check'), ['file' => importFileWithCategories([['name' => 'Streaming', 'type' => 'digital'], ['name' => 'streamings', 'type' => 'digital']], [importItemInCategories('tv', ['streaming'])])])
+        ->assertJsonPath('passed', false)
+        ->assertJsonPath('errors.0.messages', ['The categories list declares the same category twice: streamings.']);
+});

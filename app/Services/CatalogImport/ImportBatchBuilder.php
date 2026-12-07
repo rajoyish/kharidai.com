@@ -65,8 +65,11 @@ class ImportBatchBuilder
             $cleaned = $this->sanitizer->cleanAll($item);
             $cleaned['key'] = $item['key'];
 
-            if (isset($item['product']['category_slugs'])) {
-                $cleaned['product']['category_slugs'] = $item['product']['category_slugs'];
+            // Identifiers, and category names already cleaned by the schema.
+            foreach (['category_slugs', 'new_categories'] as $field) {
+                if (isset($item['product'][$field])) {
+                    $cleaned['product'][$field] = $item['product'][$field];
+                }
             }
 
             return $cleaned;
@@ -230,6 +233,7 @@ class ImportBatchBuilder
                 'seo_title' => $item['product']['seo_title'] ?? null,
                 'seo_description' => $item['product']['seo_description'] ?? null,
                 'category_slugs' => $item['product']['category_slugs'] ?? [],
+                'new_categories' => $item['product']['new_categories'] ?? [],
             ],
             'variant' => [
                 'name' => $item['variant']['name'] ?? $name,

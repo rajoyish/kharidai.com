@@ -3,7 +3,6 @@
 namespace App\Services\CatalogImport;
 
 use App\Http\Controllers\Admin\WalletTopUpController;
-use App\Models\Category;
 use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -15,6 +14,7 @@ use Illuminate\Validation\ValidationException;
  *     {
  *       "schema_version": 1,
  *       "full_catalog": true,
+ *       "categories": [{"name": "CAD & 3D Design", "type": "digital"}],
  *       "items": [{
  *         "key": "supplier's own item ID, or its name",
  *         "name": "the supplier's item name",
@@ -34,6 +34,11 @@ use Illuminate\Validation\ValidationException;
  * instructions that make sense after purchase. The SEO fields, category
  * slugs and `validity_months` are optional; `validity_months` is a whole
  * number of months and only applies to digital products.
+ *
+ * `categories` is optional: categories the items may name that this site
+ * might not have yet. Category slugs are matched to existing categories
+ * forgivingly and missing declared ones are created on approval (see
+ * ImportCategoryResolver), so one file fits every site.
  */
 class ImportBatchSchema
 {
@@ -49,13 +54,16 @@ class ImportBatchSchema
      */
     public const DESCRIPTION_PLACEHOLDER = 'TODO: one paragraph for the product page. No coin names: say "credits".';
 
-    public function __construct(private readonly CreditTextSanitizer $sanitizer) {}
+    public function __construct(
+        private readonly CreditTextSanitizer $sanitizer,
+        private readonly ImportCategoryResolver $categories,
+    ) {}
 
     /**
      * Validate a decoded upload and return its items with blanks filled in.
      *
      * @param  array<string, mixed>  $data
-     * @return array{full_catalog: bool, items: list<array<string, mixed>>}
+     * @return array{full_catalog: bool, items: list<array<string, mixed>>, categories: array{created: list<array{slug: string, name: string, type: string|null}>, matched: array<string, string>}}
      *
      * @throws ValidationException
      */
@@ -66,6 +74,10 @@ class ImportBatchSchema
         $validated = Validator::make($data, [
             'schema_version' => ['required', Rule::in([self::VERSION])],
             'full_catalog' => 'sometimes|boolean',
+            'categories' => 'nullable|array|list|max:100',
+            'categories.*.name' => 'required|string|max:255',
+            'categories.*.slug' => 'nullable|string|max:255|alpha_dash:ascii',
+            'categories.*.type' => 'nullable|in:digital,physical,service',
             'items' => 'required|array|min:1|max:1000',
             'items.*.key' => 'required|string|max:191|distinct',
             'items.*.name' => 'required|string|max:255',
@@ -104,11 +116,12 @@ class ImportBatchSchema
         ])->validate();
 
         $this->validateValidityMonths(array_values($validated['items']));
-        $this->validateCategories(array_values($validated['items']));
+        $categories = $this->resolveCategories(array_values($validated['categories'] ?? []), array_values($validated['items']));
 
         return [
             'full_catalog' => (bool) ($validated['full_catalog'] ?? true),
-            'items' => array_values(array_map(fn (array $item): array => [
+            'categories' => ['created' => $categories['created'], 'matched' => $categories['matched']],
+            'items' => array_values(array_map(fn (array $item, array $itemCategories): array => [
                 'key' => trim((string) $item['key']),
                 'name' => (string) $item['name'],
                 'cost_credits' => (string) $item['cost_credits'],
@@ -119,7 +132,8 @@ class ImportBatchSchema
                     'description' => (string) $item['product']['description'],
                     'seo_title' => $item['product']['seo_title'] ?? null,
                     'seo_description' => $item['product']['seo_description'] ?? null,
-                    'category_slugs' => array_values(array_unique($item['product']['category_slugs'] ?? [])),
+                    'category_slugs' => $itemCategories['category_slugs'],
+                    'new_categories' => $itemCategories['new_categories'],
                 ],
                 'variant' => [
                     'name' => (string) $item['variant']['name'],
@@ -131,7 +145,7 @@ class ImportBatchSchema
                     'title' => (string) $item['guide']['title'],
                     'content' => (string) $item['guide']['content'],
                 ] : null,
-            ], $validated['items'])),
+            ], array_values($validated['items']), $categories['items'])),
         ];
     }
 
@@ -216,33 +230,31 @@ class ImportBatchSchema
     }
 
     /**
+     * @param  list<array<string, mixed>>  $declared
      * @param  list<array<string, mixed>>  $items
+     * @return array{items: list<array{category_slugs: list<string>, new_categories: list<array{slug: string, name: string, type: string|null}>}>, errors: array<string, list<string>>, created: list<array{slug: string, name: string, type: string|null}>, matched: array<string, string>}
+     *
+     * @throws ValidationException
      */
-    private function validateCategories(array $items): void
+    private function resolveCategories(array $declared, array $items): array
     {
-        $slugs = collect($items)->flatMap(fn (array $item): array => $item['product']['category_slugs'] ?? [])->unique()->values();
+        $duplicates = collect($declared)
+            ->map(fn (array $category): string => ImportCategoryResolver::matchKey((string) $category['name']))
+            ->duplicates();
 
-        if ($slugs->isEmpty()) {
-            return;
+        if ($duplicates->isNotEmpty()) {
+            throw ValidationException::withMessages(['categories' => 'The categories list declares the same category twice: '.collect($declared)->pluck('name')->only($duplicates->keys())->implode(', ').'.']);
         }
 
-        $categories = Category::query()->whereIn('slug', $slugs)->get(['slug', 'type'])->keyBy('slug');
-        $errors = [];
+        $resolved = $this->categories->resolve($declared, array_map(fn (array $item): array => [
+            'type' => $item['product']['type'] ?? 'digital',
+            'category_slugs' => $item['product']['category_slugs'] ?? [],
+        ], $items));
 
-        foreach ($items as $index => $item) {
-            $type = $item['product']['type'] ?? 'digital';
-
-            foreach (array_unique($item['product']['category_slugs'] ?? []) as $slug) {
-                $category = $categories->get($slug);
-
-                if ($category === null || ($category->type !== null && $category->type->value !== $type)) {
-                    $errors["items.{$index}.product.category_slugs"][] = 'Item '.($index + 1).": category {$slug} is missing or incompatible with {$type}. Check Admin → Categories.";
-                }
-            }
+        if ($resolved['errors'] !== []) {
+            throw ValidationException::withMessages($resolved['errors']);
         }
 
-        if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
-        }
+        return $resolved;
     }
 }
