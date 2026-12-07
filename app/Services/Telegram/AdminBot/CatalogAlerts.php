@@ -44,8 +44,8 @@ class CatalogAlerts implements ShouldQueue
             '🔁 <b>'.$this->name($variant).'</b> now buys from '.e($event->offer->supplier->name)
                 .' at '.$this->credits($event->offer->cost_credits).' credits. The selling price is unchanged.',
             [[
-                $this->callbacks->button('Quote price', 'variant.quote', ['id' => $variant->id]),
-                $this->callbacks->button('Offers', 'variant.offers', ['id' => $variant->id]),
+                $this->callbacks->button('🧮 Quote price', 'variant.quote', ['id' => $variant->id]),
+                $this->callbacks->button('🧾 Offers', 'variant.offers', ['id' => $variant->id]),
             ]],
         ), "offer-changed:{$variant->id}:{$event->offer->id}");
     }
@@ -74,10 +74,10 @@ class CatalogAlerts implements ShouldQueue
             '🔴 No supplier has <b>'.$this->name($variant).'</b> in stock. It is still listed as in stock.',
             [
                 [
-                    $this->callbacks->button('Mark out of stock', 'variant.toggle_stock', ['id' => $variant->id]),
-                    $this->callbacks->button('Ignore', 'alert.ignore'),
+                    Keyboard::style($this->callbacks->button('🔴 Mark out of stock', 'variant.toggle_stock', ['id' => $variant->id]), 'danger'),
+                    $this->callbacks->button('🙈 Ignore', 'alert.ignore'),
                 ],
-                [['text' => 'Open in admin', 'url' => route('admin.products.variants.pricing.show', ['product' => $variant->product, 'variant' => $variant])]],
+                [Keyboard::link('🌐 Open in admin', route('admin.products.variants.pricing.show', ['product' => $variant->product, 'variant' => $variant]))],
             ],
         ), "exhausted:{$variant->id}");
     }
@@ -90,8 +90,8 @@ class CatalogAlerts implements ShouldQueue
         $this->notifier->send(new BotReply(
             '🟢 '.e($event->offer->supplier->name).' has <b>'.$this->name($variant).'</b> again. It is still marked out of stock.',
             [[
-                $this->callbacks->button('Restock', 'variant.toggle_stock', ['id' => $variant->id]),
-                $this->callbacks->button('Ignore', 'alert.ignore'),
+                Keyboard::style($this->callbacks->button('🟢 Restock', 'variant.toggle_stock', ['id' => $variant->id]), 'success'),
+                $this->callbacks->button('🙈 Ignore', 'alert.ignore'),
             ]],
         ), "restocked:{$variant->id}");
     }
@@ -100,7 +100,7 @@ class CatalogAlerts implements ShouldQueue
     {
         $summary = $this->imports->show($event->batch->id);
 
-        $this->notifier->send(new BotReply('📦 New import batch to review.'."\n\n".$summary->html, $summary->keyboard));
+        $this->notifier->send(new BotReply('📥 <b>New import batch to review</b>'."\n\n".$summary->html, $summary->keyboard));
     }
 
     /**
