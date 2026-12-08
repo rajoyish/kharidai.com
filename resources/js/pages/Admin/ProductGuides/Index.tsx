@@ -88,8 +88,8 @@ export default function ProductGuidesIndex({
                                     <Badge
                                         variant={
                                             guide.is_published
-                                                ? 'default'
-                                                : 'secondary'
+                                                ? 'success'
+                                                : 'neutral'
                                         }
                                     >
                                         {guide.is_published

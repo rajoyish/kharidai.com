@@ -28,6 +28,7 @@ use Illuminate\Support\Str;
  * @property CarbonImmutable|null $requested_at
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
+ * @property int|null $last_run_seconds
  * @property list<array{key: string, name: string, cost_credits: string, in_stock: bool}>|null $items
  * @property bool $items_full_catalog
  * @property int $unpriced_count
@@ -37,7 +38,7 @@ use Illuminate\Support\Str;
  * @property Supplier $supplier
  * @property User|null $requester
  */
-#[Fillable(['supplier_id', 'requested_by', 'status', 'full_catalog', 'error', 'requested_at', 'started_at', 'finished_at', 'items', 'items_full_catalog', 'unpriced_count', 'read_at'])]
+#[Fillable(['supplier_id', 'requested_by', 'status', 'full_catalog', 'error', 'requested_at', 'started_at', 'finished_at', 'last_run_seconds', 'items', 'items_full_catalog', 'unpriced_count', 'read_at'])]
 class SupplierCatalogExport extends Model
 {
     /** @use HasFactory<SupplierCatalogExportFactory> */
@@ -54,6 +55,7 @@ class SupplierCatalogExport extends Model
             'requested_at' => 'datetime',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'last_run_seconds' => 'integer',
             'items' => 'array',
             'items_full_catalog' => 'boolean',
             'unpriced_count' => 'integer',

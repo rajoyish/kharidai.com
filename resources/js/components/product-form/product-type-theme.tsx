@@ -41,7 +41,7 @@ export const PRODUCT_TYPE_THEMES: Record<ProductTypeValue, ProductTypeTheme> = {
         tagline: 'Downloads, licenses, and subscriptions delivered instantly.',
         Icon: CloudDownload,
         card: 'border-sky-200 dark:border-sky-900/60',
-        badge: 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+        badge: 'border-transparent bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
         iconWrap: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
         fieldset:
             'border-sky-200 bg-sky-50/50 dark:border-sky-900/60 dark:bg-sky-950/20',
@@ -53,7 +53,7 @@ export const PRODUCT_TYPE_THEMES: Record<ProductTypeValue, ProductTypeTheme> = {
         tagline: 'Tangible goods that are packed, shipped, and delivered.',
         Icon: Package,
         card: 'border-amber-200 dark:border-amber-900/60',
-        badge: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+        badge: 'border-transparent bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
         iconWrap:
             'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
         fieldset:
@@ -66,7 +66,7 @@ export const PRODUCT_TYPE_THEMES: Record<ProductTypeValue, ProductTypeTheme> = {
         tagline: 'Bespoke, hands-on work scoped and priced per engagement.',
         Icon: Wrench,
         card: 'border-violet-200 dark:border-violet-900/60',
-        badge: 'border-violet-300 bg-violet-50 text-violet-700 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-300',
+        badge: 'border-transparent bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300',
         iconWrap:
             'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
         fieldset:

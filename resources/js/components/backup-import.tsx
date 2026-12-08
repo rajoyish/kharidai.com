@@ -1,9 +1,11 @@
-import { router, useForm } from '@inertiajs/react';
+import { http, router, useForm } from '@inertiajs/react';
 import { DatabaseZap, Trash2, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
+import { ProgressRow } from '@/components/task-progress';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,7 +41,8 @@ export type ImportSettings = {
     blocked_reason: string | null;
     target: string;
     uploads: { file_name: string; size_bytes: number; uploaded_at: string }[];
-    max_upload: string;
+    /** The size of each piece an upload is sent in, under PHP's limit. */
+    chunk_bytes: number;
     uploads_folder: string;
 };
 
@@ -187,6 +190,56 @@ export function ImportBackupDialog({
 }
 
 /**
+ * An id for one upload. `crypto.randomUUID` needs HTTPS, which a local
+ * `.test` site often lacks, so the id is built from random bytes instead.
+ */
+function uploadId(): string {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (byte) =>
+        byte.toString(16).padStart(2, '0'),
+    ).join('');
+
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** What to tell the admin when a piece of an upload is refused. */
+function uploadFailureMessage(error: unknown): string {
+    if (error instanceof Error && 'response' in error) {
+        const response = (
+            error as Error & {
+                response: { status: number; data: string };
+            }
+        ).response;
+
+        if (response.status === 413) {
+            return 'The server refused a piece as too large. Reload the page and upload again.';
+        }
+
+        try {
+            const body = JSON.parse(response.data) as {
+                message?: string;
+                errors?: Record<string, string[]>;
+            };
+            const firstError = body.errors
+                ? Object.values(body.errors)[0]?.[0]
+                : undefined;
+
+            if (firstError ?? body.message) {
+                return (firstError ?? body.message) as string;
+            }
+        } catch {
+            // Not JSON: fall through to the general message.
+        }
+
+        return `The upload failed (HTTP ${response.status}).`;
+    }
+
+    return 'The upload could not reach the server. Check that the site is running and upload again.';
+}
+
+/**
  * The local-only part of Admin → Backups: upload an archive downloaded from
  * production and import it, or import one already on the backups disk from
  * the archives table.
@@ -202,17 +255,85 @@ export function BackupImportPanel({
     formatDate: (iso: string | null) => string;
     onImport: (importSource: ImportSource) => void;
 }) {
-    const form = useForm<{ archive: File | null }>({ archive: null });
+    const [archive, setArchive] = useState<File | null>(null);
+    const [sentBytes, setSentBytes] = useState<number | null>(null);
+    const [uploadError, setUploadError] = useState<string | null>(null);
+    const fileInput = useRef<HTMLInputElement>(null);
     const [uploadToDelete, setUploadToDelete] = useState<string | null>(null);
     const isBlocked = settings.blocked_reason !== null;
+    const isUploading = sentBytes !== null;
 
-    const submit = (event: FormEvent) => {
+    // The archive goes in pieces under PHP's upload limit, one after another,
+    // so a production backup of any size gets through.
+    const submit = async (event: FormEvent) => {
         event.preventDefault();
-        form.post(upload.url(), {
-            forceFormData: true,
-            preserveScroll: true,
-            onSuccess: () => form.reset(),
-        });
+
+        if (!archive) {
+            return;
+        }
+
+        const id = uploadId();
+        const chunkBytes = Math.max(1, settings.chunk_bytes);
+        const total = Math.max(1, Math.ceil(archive.size / chunkBytes));
+        let storedName: string | null = null;
+
+        setUploadError(null);
+        setSentBytes(0);
+
+        try {
+            for (let index = 0; index < total; index++) {
+                const start = index * chunkBytes;
+                const data = new FormData();
+                data.append('upload_id', id);
+                data.append('index', String(index));
+                data.append('total', String(total));
+                data.append('name', archive.name);
+                data.append(
+                    'chunk',
+                    archive.slice(start, start + chunkBytes),
+                    'chunk',
+                );
+
+                const response = await http.getClient().request({
+                    method: 'post',
+                    url: upload.url(),
+                    data,
+                    headers: { Accept: 'application/json' },
+                    onUploadProgress: (progress) =>
+                        setSentBytes(
+                            Math.min(
+                                archive.size,
+                                start +
+                                    (progress.loaded /
+                                        (progress.total ?? progress.loaded)) *
+                                        Math.min(
+                                            chunkBytes,
+                                            archive.size - start,
+                                        ),
+                            ),
+                        ),
+                });
+
+                storedName =
+                    (JSON.parse(response.data) as { file_name: string | null })
+                        .file_name ?? storedName;
+            }
+
+            toast.success(
+                `Uploaded ${storedName ?? archive.name}. Import it from the list below.`,
+            );
+            setArchive(null);
+
+            if (fileInput.current) {
+                fileInput.current.value = '';
+            }
+
+            router.reload({ only: ['import'] });
+        } catch (error) {
+            setUploadError(uploadFailureMessage(error));
+        } finally {
+            setSentBytes(null);
+        }
     };
 
     return (
@@ -245,35 +366,46 @@ export function BackupImportPanel({
                 >
                     <div className="grid flex-1 gap-1">
                         <Input
+                            ref={fileInput}
                             type="file"
                             accept=".zip,application/zip"
-                            disabled={isBlocked || form.processing}
-                            onChange={(event) =>
-                                form.setData(
-                                    'archive',
-                                    event.target.files?.[0] ?? null,
-                                )
-                            }
+                            disabled={isBlocked || isUploading}
+                            onChange={(event) => {
+                                setUploadError(null);
+                                setArchive(event.target.files?.[0] ?? null);
+                            }}
                         />
-                        <InputError message={form.errors.archive} />
-                        <p className="text-xs text-muted-foreground">
-                            Up to {settings.max_upload}. For a larger archive,
-                            copy it into <code>{settings.uploads_folder}</code>{' '}
-                            or run{' '}
-                            <code>php artisan backups:import path/to.zip</code>.
-                        </p>
+                        <InputError message={uploadError ?? undefined} />
+                        {isUploading && archive ? (
+                            <ProgressRow
+                                className="mt-1"
+                                label={`Uploading ${archive.name}`}
+                                detail={`${formatBytes(sentBytes)} of ${formatBytes(archive.size)}`}
+                                percent={
+                                    archive.size === 0
+                                        ? 100
+                                        : (sentBytes / archive.size) * 100
+                                }
+                            />
+                        ) : (
+                            <p className="text-xs text-muted-foreground">
+                                Any size: it is sent in pieces PHP accepts. You
+                                can also copy an archive into{' '}
+                                <code>{settings.uploads_folder}</code> or run{' '}
+                                <code>
+                                    php artisan backups:import path/to.zip
+                                </code>
+                                .
+                            </p>
+                        )}
                     </div>
                     <Button
                         type="submit"
                         variant="outline"
-                        disabled={
-                            isBlocked || form.processing || !form.data.archive
-                        }
+                        disabled={isBlocked || isUploading || !archive}
                     >
-                        {form.processing ? <Spinner /> : <Upload />}
-                        {form.progress
-                            ? `Uploading ${form.progress.percentage ?? 0}%`
-                            : 'Upload'}
+                        {isUploading ? <Spinner /> : <Upload />}
+                        {isUploading ? 'Uploading…' : 'Upload'}
                     </Button>
                 </form>
 

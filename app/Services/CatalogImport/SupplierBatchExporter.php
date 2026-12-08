@@ -7,6 +7,7 @@ use App\Models\Supplier;
 use App\Models\SupplierCatalogExport;
 use App\Models\User;
 use App\Services\Telegram\Scanner\ScanSupplier;
+use Carbon\CarbonInterface;
 use Throwable;
 
 /**
@@ -33,6 +34,12 @@ class SupplierBatchExporter
      * itself is stopped after a few minutes) and can be asked for again.
      */
     public const STALE_AFTER_MINUTES = 15;
+
+    /**
+     * How often the scheduler runs `suppliers:scan --due`, which takes a
+     * queued export first (routes/console.php: every five minutes).
+     */
+    public const SCAN_EVERY_MINUTES = 5;
 
     public function __construct(
         private readonly ScanSupplier $scanner,
@@ -71,6 +78,15 @@ class SupplierBatchExporter
         ]);
 
         return null;
+    }
+
+    /**
+     * The scheduler tick that picks up an export queued at this moment. A
+     * regular scan still running then holds the export until it finishes.
+     */
+    public static function startsAt(CarbonInterface $requestedAt): CarbonInterface
+    {
+        return $requestedAt->copy()->addSecond()->ceilMinutes(self::SCAN_EVERY_MINUTES);
     }
 
     /**
@@ -142,6 +158,8 @@ class SupplierBatchExporter
             'status' => SupplierCatalogExportStatus::Ready,
             'error' => null,
             'finished_at' => now(),
+            // The estimate the next export's progress bar runs against.
+            'last_run_seconds' => $export->started_at === null ? null : (int) $export->started_at->diffInSeconds(now(), true),
             'items' => $items,
             'items_full_catalog' => $export->full_catalog,
             'unpriced_count' => count($outcome['items']) - count($items),

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BackupRunStatus;
+use App\Enums\BackupStage;
 use App\Enums\BackupType;
 use Carbon\CarbonImmutable;
 use Database\Factories\BackupRunFactory;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property BackupType $type
  * @property BackupRunStatus $status
+ * @property BackupStage|null $stage
  * @property int|null $requested_by
  * @property string|null $file_name
  * @property int|null $size_bytes
@@ -28,7 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $updated_at
  * @property User|null $requester
  */
-#[Fillable(['type', 'status', 'requested_by', 'file_name', 'size_bytes', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['type', 'status', 'stage', 'requested_by', 'file_name', 'size_bytes', 'error', 'started_at', 'finished_at'])]
 class BackupRun extends Model
 {
     /** @use HasFactory<BackupRunFactory> */
@@ -42,6 +44,7 @@ class BackupRun extends Model
         return [
             'type' => BackupType::class,
             'status' => BackupRunStatus::class,
+            'stage' => BackupStage::class,
             'size_bytes' => 'integer',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',

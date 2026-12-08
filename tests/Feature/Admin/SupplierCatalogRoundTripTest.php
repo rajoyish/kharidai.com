@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\CatalogImport\ImportBatchSchema;
 use App\Services\Telegram\Scanner\ScannerSessionStore;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -96,6 +97,31 @@ it('exports a supplier catalog through the scheduler and downloads it with keys 
             'guide' => null,
         ]],
     ]);
+});
+
+it('times each export so the next one can show its progress, and says when it starts', function () {
+    $this->travelTo(Carbon::parse('2026-12-08 10:02:00'));
+    $supplier = buttonKeyedSupplier();
+    Process::fake(['*' => function () {
+        // The bot takes 75 seconds to read.
+        test()->travel(75)->seconds();
+
+        return Process::result(output: (string) json_encode([
+            'type' => 'result',
+            'messages' => [['id' => 1, 'text' => "Netflix Premium\nPrice: 3", 'buttons' => [], 'source_button' => ['text' => 'Netflix Premium', 'data' => 'cHJvZHVjdDo0Mg==']]],
+            'truncated' => false,
+        ]));
+    }]);
+    $this->actingAs($this->admin)->post(route('admin.imports.exports.store'), ['supplier_id' => $supplier->id]);
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    $this->actingAs($this->admin)->post(route('admin.imports.exports.store'), ['supplier_id' => $supplier->id]);
+
+    $this->actingAs($this->admin)->get(route('admin.imports.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('exports.0.status', 'pending')
+            ->where('exports.0.expected_seconds', 75)
+            ->where('exports.0.starts_at', '2026-12-08T10:05:00+00:00'));
 });
 
 it('records why an export failed and keeps the last good file downloadable', function () {

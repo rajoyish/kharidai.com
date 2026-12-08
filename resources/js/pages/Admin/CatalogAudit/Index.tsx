@@ -100,7 +100,7 @@ export default function CatalogAuditIndex({
                                             )}
                                         </TableCell>
                                         <TableCell>
-                                            <Badge variant="outline">
+                                            <Badge variant="neutral">
                                                 {log.source_label}
                                             </Badge>
                                         </TableCell>

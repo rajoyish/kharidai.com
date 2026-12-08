@@ -125,8 +125,8 @@ export function ProductGuideForm({
                                 <Badge
                                     variant={
                                         data.is_published
-                                            ? 'default'
-                                            : 'secondary'
+                                            ? 'success'
+                                            : 'neutral'
                                     }
                                 >
                                     {data.is_published ? 'Released' : 'Draft'}

@@ -17,6 +17,7 @@ import type { ImportSettings, ImportSource } from '@/components/backup-import';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PagePanel } from '@/components/page-panel';
 import { SeoHead } from '@/components/seo-head';
+import { TaskProgress } from '@/components/task-progress';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,7 +28,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { Spinner } from '@/components/ui/spinner';
 import {
     Table,
     TableBody,
@@ -67,6 +67,10 @@ type Run = {
     status: 'pending' | 'running' | 'succeeded' | 'failed';
     status_label: string;
     is_in_flight: boolean;
+    stage_label: string | null;
+    stage_percent: number | null;
+    starts_at: string | null;
+    expected_seconds: number | null;
     requester_name: string | null;
     file_name: string | null;
     size_bytes: number | null;
@@ -295,20 +299,33 @@ export default function BackupsIndex({
                     )}
 
                     {runInFlight && (
-                        <Alert>
-                            <Spinner />
-                            <AlertTitle>
-                                {runInFlight.type_label} backup{' '}
-                                {runInFlight.status === 'running'
-                                    ? 'running'
-                                    : 'queued'}
-                            </AlertTitle>
-                            <AlertDescription>
-                                {runInFlight.status === 'running'
-                                    ? 'Dumping and zipping in the background. You can leave this page; it updates when the backup is done.'
-                                    : 'It starts within a minute, at the next scheduler run.'}
-                            </AlertDescription>
-                        </Alert>
+                        <div className="grid gap-3 rounded-lg border bg-card px-4 py-3">
+                            <div>
+                                <p className="text-sm font-medium">
+                                    {runInFlight.type_label} backup
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    Runs in the background, so you can leave
+                                    this page; it updates when the backup is
+                                    done.
+                                </p>
+                            </div>
+                            <TaskProgress
+                                task={{
+                                    status:
+                                        runInFlight.status === 'running'
+                                            ? 'running'
+                                            : 'pending',
+                                    requested_at: runInFlight.requested_at,
+                                    starts_at: runInFlight.starts_at,
+                                    started_at: runInFlight.started_at,
+                                    stage_label: runInFlight.stage_label,
+                                    stage_percent: runInFlight.stage_percent,
+                                    expected_seconds:
+                                        runInFlight.expected_seconds,
+                                }}
+                            />
+                        </div>
                     )}
 
                     {!settings.is_encrypted && (
@@ -399,7 +416,13 @@ export default function BackupsIndex({
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge variant="outline">
+                                                <Badge
+                                                    variant={
+                                                        archive.type === 'full'
+                                                            ? 'info'
+                                                            : 'neutral'
+                                                    }
+                                                >
                                                     {archive.type_label}
                                                 </Badge>
                                             </TableCell>

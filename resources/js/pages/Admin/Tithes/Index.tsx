@@ -90,11 +90,11 @@ const statusLabels: Record<PaymentStatus, string> = {
     unpaid: 'Unpaid',
 };
 
-const statusClasses: Record<PaymentStatus, string> = {
-    paid: 'border-transparent bg-success-surface text-success',
-    partial: 'border-transparent bg-info-surface text-info',
-    unpaid: 'border-transparent bg-warning-surface text-warning',
-};
+const statusVariants = {
+    paid: 'success',
+    partial: 'info',
+    unpaid: 'warning',
+} as const satisfies Record<PaymentStatus, 'success' | 'info' | 'warning'>;
 
 /** Tighter gutters on phones keep the table readable without sideways scrolling. */
 const cellPadding = 'px-4 sm:px-6';
@@ -452,10 +452,7 @@ function MonthlyTitheSummary({
             <header className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <h2 className="text-base font-semibold">{tithe.label}</h2>
-                    <Badge
-                        variant="outline"
-                        className={statusClasses[tithe.payment_status]}
-                    >
+                    <Badge variant={statusVariants[tithe.payment_status]}>
                         {statusLabels[tithe.payment_status]}
                     </Badge>
                     <span className="text-xs text-muted-foreground">

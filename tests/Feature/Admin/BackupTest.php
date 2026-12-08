@@ -1,11 +1,13 @@
 <?php
 
 use App\Enums\BackupRunStatus;
+use App\Enums\BackupStage;
 use App\Enums\BackupType;
 use App\Models\BackupRun;
 use App\Models\User;
 use App\Services\Backups\BackupManager;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -99,6 +101,30 @@ it('lets a new backup be queued once a running one has gone stale', function () 
         ->and(BackupRun::query()->where('status', BackupRunStatus::Pending)->count())->toBe(1);
 });
 
+it('shows how far a running backup has got and when a queued one starts', function () {
+    $this->travelTo(Carbon::parse('2026-12-08 10:00:20'));
+    BackupRun::factory()->create([
+        'type' => BackupType::Full,
+        'status' => BackupRunStatus::Succeeded,
+        'started_at' => now()->subHour(),
+        'finished_at' => now()->subHour()->addSeconds(42),
+    ]);
+    BackupRun::factory()->running()->create(['type' => BackupType::Full, 'stage' => BackupStage::ZippingFiles]);
+    BackupRun::factory()->create(['type' => BackupType::Database]);
+
+    $this->actingAs(backupAdmin())->get(route('admin.backups.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('runs.0.status', 'pending')
+            ->where('runs.0.starts_at', '2026-12-08T10:01:00+00:00')
+            ->where('runs.0.stage_label', null)
+            ->where('runs.0.expected_seconds', null)
+            ->where('runs.1.status', 'running')
+            ->where('runs.1.stage_label', 'Zipping files')
+            ->where('runs.1.stage_percent', 40)
+            ->where('runs.1.expected_seconds', 42)
+            ->where('runs.2.stage_label', null));
+});
+
 it('rejects an unknown backup type', function () {
     $this->actingAs(backupAdmin())->post(route('admin.backups.store'), ['type' => 'everything'])
         ->assertSessionHasErrors(['type' => 'The selected type is invalid.']);
@@ -178,7 +204,9 @@ it('writes the backup a run asked for and records it', function () {
     $run->refresh();
     expect($run->status)->toBe(BackupRunStatus::Succeeded)
         ->and($run->file_name)->toMatch('/^'.BackupManager::FILE_NAME_PATTERN.'$/')
-        ->and($run->size_bytes)->toBeGreaterThan(0);
+        ->and($run->size_bytes)->toBeGreaterThan(0)
+        // The last step the backup reported on its way through.
+        ->and($run->stage)->toBe(BackupStage::SavingArchive);
     Storage::disk('backups')->assertExists('kharidai/'.$run->file_name);
 
     File::deleteDirectory($source);

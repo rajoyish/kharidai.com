@@ -95,7 +95,7 @@ export function ChipListInput({
                     {value.map((chip, index) => (
                         <Badge
                             key={`${chip}-${index}`}
-                            variant="secondary"
+                            variant="neutral"
                             className="gap-1 pr-1"
                         >
                             {withSwatch && isCssColor(chip) && (

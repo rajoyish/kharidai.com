@@ -63,7 +63,7 @@ export function StorefrontProductCard({
                         </TruncatedText>
                         {product.type === 'physical' && (
                             <Badge
-                                variant="secondary"
+                                variant="neutral"
                                 className="h-5 py-0 text-xs"
                             >
                                 Physical

@@ -3,6 +3,7 @@
 namespace App\Services\Backups;
 
 use App\Enums\BackupRunStatus;
+use App\Enums\BackupStage;
 use App\Enums\BackupType;
 use App\Events\BackupRunSucceeded;
 use App\Models\BackupRun;
@@ -45,6 +46,12 @@ class BackupManager
      */
     public const STALE_AFTER_MINUTES = 60;
 
+    /**
+     * How often the scheduler starts `backups:process` (routes/console.php
+     * runs it every minute), so a queued backup knows when it will start.
+     */
+    public const PROCESS_EVERY_MINUTES = 1;
+
     /** Backup file names, as BackupJob::FILENAME_FORMAT writes them. */
     public const FILE_NAME_PATTERN = '[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip';
 
@@ -70,6 +77,14 @@ class BackupManager
         return null;
     }
 
+    /**
+     * The scheduler tick that picks up a backup queued at this moment.
+     */
+    public static function startsAt(CarbonInterface $requestedAt): CarbonInterface
+    {
+        return $requestedAt->copy()->addSecond()->ceilMinutes(self::PROCESS_EVERY_MINUTES);
+    }
+
     public function hasPendingRun(): bool
     {
         return BackupRun::query()->where('status', BackupRunStatus::Pending)->exists();
@@ -92,7 +107,7 @@ class BackupManager
             $claimed = BackupRun::query()
                 ->whereKey($id)
                 ->where('status', BackupRunStatus::Pending)
-                ->update(['status' => BackupRunStatus::Running, 'started_at' => now()]);
+                ->update(['status' => BackupRunStatus::Running, 'stage' => BackupStage::Starting, 'started_at' => now()]);
 
             if ($claimed === 1) {
                 return BackupRun::query()->whereKey($id)->firstOrFail();

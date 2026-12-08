@@ -395,7 +395,7 @@ export default function ServiceInvoice({
                             status={engagement.status}
                             label={engagement.status_label}
                         />
-                        <Badge variant={paid ? 'default' : 'secondary'}>
+                        <Badge variant={paid ? 'success' : 'warning'}>
                             {paid ? 'Paid' : 'Due'}
                         </Badge>
                     </div>

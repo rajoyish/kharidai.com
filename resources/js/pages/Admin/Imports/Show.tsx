@@ -301,7 +301,7 @@ function ProposedListing({ payload }: { payload: ItemPayload }) {
                                         <Badge
                                             key={slug}
                                             variant={
-                                                created ? 'info' : 'outline'
+                                                created ? 'info' : 'neutral'
                                             }
                                             title={
                                                 created
@@ -892,6 +892,13 @@ function BulkActions({
     );
 }
 
+/** New items are good news, changes are worth a look, gone ones need one. */
+const ITEM_KIND_VARIANTS = {
+    new: 'success',
+    changed: 'info',
+    missing: 'warning',
+} as const;
+
 export default function ImportShow({
     batch,
     items,
@@ -1019,7 +1026,13 @@ export default function ImportShow({
                                             />
                                         )}
                                         <div className="flex flex-1 flex-wrap items-center gap-1.5">
-                                            <Badge variant="outline">
+                                            <Badge
+                                                variant={
+                                                    ITEM_KIND_VARIANTS[
+                                                        item.kind
+                                                    ]
+                                                }
+                                            >
                                                 {item.kind_label}
                                             </Badge>
                                             {item.is_sold_out && (
