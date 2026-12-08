@@ -110,10 +110,7 @@ export default function EditVariant({
                     <CardHeader>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <CardTitle>Variant Details</CardTitle>
-                            <Badge
-                                variant="outline"
-                                className={cn('gap-1.5', theme.badge)}
-                            >
+                            <Badge className={cn('gap-1.5', theme.badge)}>
                                 <theme.Icon
                                     className="size-3.5"
                                     aria-hidden="true"

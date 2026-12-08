@@ -96,8 +96,8 @@ function EditableLabel({ subscription }: { subscription: Subscription }) {
     if (!subscription.user_label) {
         return (
             <Badge
-                variant="secondary"
-                className="cursor-pointer font-normal opacity-70 hover:bg-secondary/80"
+                variant="neutral"
+                className="cursor-pointer font-normal opacity-70 hover:bg-muted/80"
                 onClick={() => setIsEditing(true)}
             >
                 + Add label
@@ -107,7 +107,7 @@ function EditableLabel({ subscription }: { subscription: Subscription }) {
 
     return (
         <Badge
-            variant="outline"
+            variant="info"
             className="cursor-pointer hover:bg-accent-surface"
             onClick={() => setIsEditing(true)}
         >

@@ -236,8 +236,8 @@ export function CmsForm({
                                 <Badge
                                     variant={
                                         data.is_published
-                                            ? 'default'
-                                            : 'secondary'
+                                            ? 'success'
+                                            : 'neutral'
                                     }
                                 >
                                     {data.is_published ? 'Published' : 'Draft'}

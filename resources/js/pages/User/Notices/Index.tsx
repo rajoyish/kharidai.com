@@ -59,7 +59,9 @@ export default function NoticesIndex({
                                     <h2 className="text-base font-semibold">
                                         {notice.title}
                                     </h2>
-                                    {!notice.is_dismissed && <Badge>New</Badge>}
+                                    {!notice.is_dismissed && (
+                                        <Badge variant="info">New</Badge>
+                                    )}
                                     <span className="text-xs text-muted-foreground sm:ml-auto">
                                         {notice.published_at}
                                     </span>

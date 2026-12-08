@@ -144,9 +144,11 @@ export default function NoticesIndex({
                                                 {notice.title}
                                             </h2>
                                             {notice.is_published ? (
-                                                <Badge>Published</Badge>
+                                                <Badge variant="success">
+                                                    Published
+                                                </Badge>
                                             ) : (
-                                                <Badge variant="secondary">
+                                                <Badge variant="neutral">
                                                     Draft
                                                 </Badge>
                                             )}

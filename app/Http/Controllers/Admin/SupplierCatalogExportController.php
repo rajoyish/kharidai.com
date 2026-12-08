@@ -44,6 +44,8 @@ class SupplierCatalogExportController extends Controller
                 'requester_name' => $export->requester?->name,
                 'requested_at' => $export->requested_at?->toIso8601String(),
                 'started_at' => $export->started_at?->toIso8601String(),
+                'starts_at' => $export->requested_at === null ? null : SupplierBatchExporter::startsAt($export->requested_at)->toIso8601String(),
+                'expected_seconds' => $export->last_run_seconds,
                 'file' => $export->hasFile() ? [
                     'items_count' => count($export->items ?? []),
                     'in_stock_count' => count(array_filter($export->items ?? [], fn (array $item): bool => $item['in_stock'])),

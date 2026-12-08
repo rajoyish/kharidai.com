@@ -146,10 +146,12 @@ export function SupplierOffersCard({
                                     <TableCell>
                                         <div className="flex gap-1">
                                             {offer.is_active && (
-                                                <Badge>Buying from</Badge>
+                                                <Badge variant="success">
+                                                    Buying from
+                                                </Badge>
                                             )}
                                             {offer.is_pinned && (
-                                                <Badge variant="outline">
+                                                <Badge variant="info">
                                                     Pinned
                                                 </Badge>
                                             )}

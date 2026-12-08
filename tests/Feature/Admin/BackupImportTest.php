@@ -7,6 +7,8 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -105,27 +107,58 @@ it('shows why the import cannot run and changes nothing when the database is not
     $this->assertModelExists($admin);
 });
 
-it('stores an uploaded archive under a safe name without overwriting another', function () {
+/**
+ * Send one piece of an archive the way the upload form does.
+ */
+function uploadPiece(string $uploadId, int $index, int $total, string $contents, string $name = 'Kharidai Prod.zip'): TestResponse
+{
+    return test()->postJson(route('admin.backups.import.upload'), [
+        'upload_id' => $uploadId,
+        'index' => $index,
+        'total' => $total,
+        'name' => $name,
+        'chunk' => UploadedFile::fake()->createWithContent('chunk', $contents),
+    ]);
+}
+
+it('puts an archive sent in pieces back together under a safe name without overwriting another', function () {
     runAsLocalDevelopment();
-    $admin = importAdmin();
+    $this->actingAs(importAdmin());
     Storage::disk('backups')->put('imports/kharidai-prod.zip', 'older');
+    $archive = File::get(makeArchive(['db-dumps/mysql-shop.sql' => str_repeat('INSERT INTO t VALUES (1);', 200)]));
+    [$first, $second] = str_split($archive, (int) ceil(strlen($archive) / 2));
+    $uploadId = (string) Str::uuid();
 
-    $this->actingAs($admin)
-        ->post(route('admin.backups.import.upload'), ['archive' => UploadedFile::fake()->create('Kharidai Prod.zip', 10)])
-        ->assertRedirect();
+    uploadPiece($uploadId, 0, 2, $first)->assertOk()->assertJson(['file_name' => null]);
+    $name = uploadPiece($uploadId, 1, 2, $second)->assertOk()->json('file_name');
 
-    expect(Storage::disk('backups')->get('imports/kharidai-prod.zip'))->toBe('older')
-        ->and(Storage::disk('backups')->files('imports'))->toHaveCount(2);
+    expect($name)->toMatch('/^kharidai-prod-\d{14}\.zip$/')
+        ->and(Storage::disk('backups')->get('imports/'.$name))->toBe($archive)
+        ->and(Storage::disk('backups')->get('imports/kharidai-prod.zip'))->toBe('older')
+        ->and(Storage::disk('backups')->files('imports/.partial'))->toBe([]);
+});
+
+it('refuses a piece that arrives out of order', function () {
+    runAsLocalDevelopment();
+    $this->actingAs(importAdmin());
+
+    uploadPiece((string) Str::uuid(), 1, 2, 'PK')
+        ->assertUnprocessable()
+        ->assertJson(['message' => 'The upload lost its place. Choose the file and upload it again.']);
 });
 
 it('rejects an upload that is not a zip', function () {
     runAsLocalDevelopment();
+    $this->actingAs(importAdmin());
 
-    $this->actingAs(importAdmin())
-        ->post(route('admin.backups.import.upload'), ['archive' => UploadedFile::fake()->create('dump.sql', 10)])
-        ->assertSessionHasErrors(['archive' => 'The archive field must have one of the following extensions: zip.']);
+    uploadPiece((string) Str::uuid(), 0, 1, 'SELECT 1;', 'dump.sql')
+        ->assertJsonValidationErrors(['name' => 'Choose a .zip backup archive.']);
+    uploadPiece((string) Str::uuid(), 0, 1, 'plain text renamed to zip', 'prod.zip')
+        ->assertUnprocessable()
+        ->assertJson(['message' => 'This file is not a zip archive.']);
 
-    expect(Storage::disk('backups')->files('imports'))->toBe([]);
+    expect(Storage::disk('backups')->files('imports'))->toBe([])
+        ->and(Storage::disk('backups')->files('imports/.partial'))->toBe([]);
 });
 
 it('deletes an uploaded archive', function () {

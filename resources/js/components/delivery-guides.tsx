@@ -146,7 +146,7 @@ function GuideCard({
                 <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate font-medium">{guide.title}</span>
                     {showStatus && !guide.is_published && (
-                        <Badge variant="secondary">Draft</Badge>
+                        <Badge variant="neutral">Draft</Badge>
                     )}
                 </span>
                 <ChevronDown

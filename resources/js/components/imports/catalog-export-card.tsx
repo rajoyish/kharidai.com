@@ -6,6 +6,7 @@ import {
     store as storeExport,
 } from '@/actions/App/Http/Controllers/Admin/SupplierCatalogExportController';
 import { FormField } from '@/components/procurement/form-field';
+import { TaskProgress } from '@/components/task-progress';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { Spinner } from '@/components/ui/spinner';
 import { SHOP_TIME_ZONE } from '@/lib/dates';
 
 export type ExportSupplier = {
@@ -45,6 +45,10 @@ export type CatalogExport = {
     requester_name: string | null;
     requested_at: string | null;
     started_at: string | null;
+    /** The scheduler tick that picks a queued export up. */
+    starts_at: string | null;
+    /** How long this supplier's last successful export took. */
+    expected_seconds: number | null;
     /** The last successful scan: still downloadable while a newer export runs or after it fails. */
     file: {
         items_count: number;
@@ -216,14 +220,26 @@ export function CatalogExportCard({
                                                 statusVariant[entry.status]
                                             }
                                         >
-                                            {entry.status !== 'ready' &&
-                                                entry.status !== 'failed' && (
-                                                    <Spinner />
-                                                )}
                                             {entry.status_label}
                                         </Badge>
                                     </div>
                                     <ExportSummary entry={entry} />
+                                    {(entry.status === 'pending' ||
+                                        entry.status === 'running') && (
+                                        <TaskProgress
+                                            className="mt-1 max-w-md"
+                                            waitingFor="the scanner"
+                                            task={{
+                                                status: entry.status,
+                                                requested_at:
+                                                    entry.requested_at,
+                                                starts_at: entry.starts_at,
+                                                started_at: entry.started_at,
+                                                expected_seconds:
+                                                    entry.expected_seconds,
+                                            }}
+                                        />
+                                    )}
                                 </div>
                                 {entry.file && (
                                     <Button asChild variant="outline" size="sm">

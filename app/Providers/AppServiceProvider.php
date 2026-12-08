@@ -10,6 +10,7 @@ use App\Models\ServiceEngagement;
 use App\Observers\OrderObserver;
 use App\Observers\ProductObserver;
 use App\Observers\ServiceEngagementObserver;
+use App\Services\Backups\BackupProgress;
 use App\Services\Mail\QuotaAwareMailManager;
 use App\Services\Telegram\AdminBot\ActivityAlerts;
 use App\Services\Telegram\AdminBot\BackupAlerts;
@@ -88,6 +89,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Backup failures and unhealthy backups, for the same bot.
         Event::subscribe(BackupAlerts::class);
+
+        // The step a running backup has reached, for its progress bar.
+        Event::subscribe(BackupProgress::class);
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Controller;
 use App\Services\Backups\BackupImporter;
 use App\Services\Backups\BackupManager;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -22,22 +23,43 @@ class BackupImportController extends Controller
 {
     use FlashesToasts;
 
+    /** At the smallest piece size this still allows an archive of several GB. */
+    private const MAX_CHUNKS = 100000;
+
     public function __construct(private readonly BackupImporter $importer) {}
 
-    public function upload(Request $request): RedirectResponse
+    /**
+     * Take one piece of an archive. The browser sends an archive in pieces
+     * under PHP's upload limit (BackupImporter::chunkBytes), one at a time.
+     */
+    public function upload(Request $request): JsonResponse
     {
         $this->ensureOffered();
 
-        $request->validate([
-            'archive' => ['required', 'file', 'extensions:zip'],
+        $validated = $request->validate([
+            'upload_id' => ['required', 'uuid'],
+            'total' => ['required', 'integer', 'min:1', 'max:'.self::MAX_CHUNKS],
+            'index' => ['required', 'integer', 'min:0', 'lt:total'],
+            'name' => ['required', 'string', 'max:255', 'regex:/\.zip$/i'],
+            'chunk' => ['required', 'file'],
         ], [
-            'archive.uploaded' => 'The upload failed, most likely because the file is larger than PHP allows ('.ini_get('upload_max_filesize').'). Copy it into storage/app/backups/'.BackupImporter::UPLOADS_FOLDER.' instead.',
+            'name.regex' => 'Choose a .zip backup archive.',
+            'chunk.uploaded' => 'A piece of the upload was larger than PHP allows. Reload the page and upload again.',
         ]);
 
-        $name = $this->importer->storeUpload($request->file('archive'));
-        $this->toast('success', "Uploaded {$name}. Import it from the list below.");
+        try {
+            $name = $this->importer->appendChunk(
+                $validated['upload_id'],
+                (int) $validated['index'],
+                (int) $validated['total'],
+                $validated['name'],
+                $request->file('chunk'),
+            );
+        } catch (BackupImportFailed $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
 
-        return redirect()->back();
+        return response()->json(['file_name' => $name]);
     }
 
     public function import(Request $request, string $source, string $fileName, BackupManager $backups): RedirectResponse

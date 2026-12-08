@@ -130,8 +130,8 @@ export default function UserServicesIndex({
                                     <Badge
                                         variant={
                                             engagement.payment_status === 'paid'
-                                                ? 'default'
-                                                : 'secondary'
+                                                ? 'success'
+                                                : 'warning'
                                         }
                                     >
                                         {engagement.payment_status === 'paid'

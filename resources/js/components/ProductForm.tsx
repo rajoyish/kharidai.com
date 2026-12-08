@@ -351,10 +351,7 @@ export function ProductForm({
                         <CardTitle className="text-2xl">
                             {isEditing ? 'Edit Product' : 'Create Product'}
                         </CardTitle>
-                        <Badge
-                            variant="outline"
-                            className={cn('gap-1.5', theme.badge)}
-                        >
+                        <Badge className={cn('gap-1.5', theme.badge)}>
                             <theme.Icon
                                 className="size-3.5"
                                 aria-hidden="true"

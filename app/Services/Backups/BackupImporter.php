@@ -44,6 +44,23 @@ class BackupImporter
     /** Names an uploaded archive may have. */
     public const UPLOAD_NAME_PATTERN = '[A-Za-z0-9][A-Za-z0-9._-]*\.zip';
 
+    /**
+     * Where an archive is put together while its pieces arrive. It sits below
+     * the uploads folder, whose listing does not look into subfolders.
+     */
+    private const PARTIAL_FOLDER = self::UPLOADS_FOLDER.'/.partial';
+
+    /** A piece is never smaller than this, nor larger than the next. */
+    private const MIN_CHUNK_BYTES = 64 * 1024;
+
+    private const MAX_CHUNK_BYTES = 8 * 1024 * 1024;
+
+    /** Room left under PHP's limit for the other form fields. */
+    private const CHUNK_MARGIN_BYTES = 64 * 1024;
+
+    /** An upload left unfinished this long is thrown away. */
+    private const ABANDONED_AFTER_HOURS = 24;
+
     /** Archive folders copied back into storage/ when files are restored. */
     private const RESTORABLE_PREFIXES = ['storage/app/public/', 'storage/app/private/'];
 
@@ -149,23 +166,115 @@ class BackupImporter
     }
 
     /**
-     * Keep an uploaded archive under a safe name, never overwriting another.
-     *
-     * @return string The name it was stored as.
+     * The size of each piece the browser sends: under PHP's upload and post
+     * limits with room for the form fields, so an archive of any size gets
+     * through however low those limits are.
      */
-    public function storeUpload(UploadedFile $file): string
+    public static function chunkBytes(): int
     {
-        $base = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'backup';
-        $name = $base.'.zip';
-        $disk = Storage::disk($this->backups->diskName());
+        $limit = (int) min(UploadedFile::getMaxFilesize(), PHP_INT_MAX);
 
-        if ($disk->exists(self::UPLOADS_FOLDER.'/'.$name)) {
+        return max(self::MIN_CHUNK_BYTES, min(self::MAX_CHUNK_BYTES, $limit - self::CHUNK_MARGIN_BYTES));
+    }
+
+    /**
+     * Add one piece of an archive being uploaded in order. The first piece
+     * starts the file, and the last checks it is a zip and files it under a
+     * safe name, never overwriting another.
+     *
+     * @return string|null The name it was stored as, once the last piece is in.
+     *
+     * @throws BackupImportFailed When a piece arrives out of order or the file is not a zip.
+     */
+    public function appendChunk(string $uploadId, int $index, int $total, string $clientName, UploadedFile $chunk): ?string
+    {
+        $disk = Storage::disk($this->backups->diskName());
+        $part = self::PARTIAL_FOLDER.'/'.$uploadId.'.part';
+        $next = self::PARTIAL_FOLDER.'/'.$uploadId.'.next';
+
+        if ($index === 0) {
+            $this->forgetAbandonedUploads();
+            $disk->put($part, '');
+        } elseif (! $disk->exists($next) || (int) $disk->get($next) !== $index) {
+            throw new BackupImportFailed('The upload lost its place. Choose the file and upload it again.');
+        }
+
+        $source = fopen((string) $chunk->getRealPath(), 'rb');
+        $target = fopen($disk->path($part), 'ab');
+
+        if ($source === false || $target === false) {
+            throw new BackupImportFailed('The upload could not be written to storage/app/backups.');
+        }
+
+        try {
+            stream_copy_to_stream($source, $target);
+        } finally {
+            fclose($source);
+            fclose($target);
+        }
+
+        if ($index < $total - 1) {
+            $disk->put($next, (string) ($index + 1));
+
+            return null;
+        }
+
+        $disk->delete($next);
+
+        if (! $this->startsLikeZip($disk->path($part))) {
+            $disk->delete($part);
+
+            throw new BackupImportFailed('This file is not a zip archive.');
+        }
+
+        $name = $this->freeUploadName($clientName);
+        $disk->move($part, self::UPLOADS_FOLDER.'/'.$name);
+
+        return $name;
+    }
+
+    /**
+     * A free name in the uploads folder made from the name the file had.
+     */
+    private function freeUploadName(string $clientName): string
+    {
+        $base = Str::slug(pathinfo($clientName, PATHINFO_FILENAME)) ?: 'backup';
+        $name = $base.'.zip';
+
+        if (Storage::disk($this->backups->diskName())->exists(self::UPLOADS_FOLDER.'/'.$name)) {
             $name = $base.'-'.now()->format('YmdHis').'.zip';
         }
 
-        $disk->putFileAs(self::UPLOADS_FOLDER, $file, $name);
-
         return $name;
+    }
+
+    private function startsLikeZip(string $path): bool
+    {
+        $handle = fopen($path, 'rb');
+
+        if ($handle === false) {
+            return false;
+        }
+
+        $signature = fread($handle, 4);
+        fclose($handle);
+
+        return $signature === "PK\x03\x04";
+    }
+
+    /**
+     * Drop the pieces of uploads that never finished, such as a closed tab.
+     */
+    private function forgetAbandonedUploads(): void
+    {
+        $disk = Storage::disk($this->backups->diskName());
+        $cutoff = now()->subHours(self::ABANDONED_AFTER_HOURS)->getTimestamp();
+
+        foreach ($disk->files(self::PARTIAL_FOLDER) as $path) {
+            if ($disk->lastModified($path) < $cutoff) {
+                $disk->delete($path);
+            }
+        }
     }
 
     /**

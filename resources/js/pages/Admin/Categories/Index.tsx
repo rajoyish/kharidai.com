@@ -562,21 +562,18 @@ function CategoryRow({
                                 {node.name}
                             </span>
                             {node.type && (
-                                <Badge
-                                    variant="secondary"
-                                    className="capitalize"
-                                >
+                                <Badge variant="info" className="capitalize">
                                     <Tag className="size-3" />
                                     {node.type}
                                 </Badge>
                             )}
                             {childCount > 0 && (
-                                <Badge variant="outline">
+                                <Badge variant="neutral">
                                     {childCount}{' '}
                                     {childCount === 1 ? 'sub' : 'subs'}
                                 </Badge>
                             )}
-                            <Badge variant="outline" className="gap-1">
+                            <Badge variant="neutral" className="gap-1">
                                 <Package className="size-3" />
                                 {itemCount} {itemCount === 1 ? 'item' : 'items'}
                             </Badge>

@@ -5,12 +5,5 @@ export function SubscriptionStatusBadge({ isExpired }: { isExpired: boolean }) {
         return <span className="text-muted-foreground">-</span>;
     }
 
-    return (
-        <Badge
-            variant="outline"
-            className="border-destructive/30 bg-destructive/10 text-destructive"
-        >
-            Expired
-        </Badge>
-    );
+    return <Badge variant="danger">Expired</Badge>;
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\BackupRunStatus;
 use App\Enums\BackupType;
 use App\Events\BackupArchiveDeleted;
 use App\Events\BackupArchiveDownloaded;
@@ -42,6 +43,8 @@ class BackupController extends Controller
             ->limit(self::RECENT_RUNS)
             ->get();
 
+        $expectedSeconds = $this->lastDurations();
+
         /*
          * The disk is read on every visit. If it cannot be read, the page
          * still renders with the runs and says what went wrong, rather than
@@ -68,6 +71,10 @@ class BackupController extends Controller
                 'status' => $run->status->value,
                 'status_label' => $run->status->label(),
                 'is_in_flight' => $run->status->isInFlight(),
+                'stage_label' => $run->status === BackupRunStatus::Running ? $run->stage?->label() : null,
+                'stage_percent' => $run->status === BackupRunStatus::Running ? $run->stage?->percent() : null,
+                'starts_at' => $run->created_at === null ? null : BackupManager::startsAt($run->created_at)->toIso8601String(),
+                'expected_seconds' => $expectedSeconds[$run->type->value] ?? null,
                 'requester_name' => $run->isScheduled() ? null : ($run->requester->name ?? 'Deleted user'),
                 'file_name' => $run->file_name,
                 'size_bytes' => $run->size_bytes,
@@ -81,7 +88,7 @@ class BackupController extends Controller
                 'blocked_reason' => $importer->blockedReason(),
                 'target' => $importer->targetDescription(),
                 'uploads' => $diskError === null ? $importer->uploads() : [],
-                'max_upload' => (string) ini_get('upload_max_filesize'),
+                'chunk_bytes' => BackupImporter::chunkBytes(),
                 'uploads_folder' => 'storage/app/backups/'.BackupImporter::UPLOADS_FOLDER,
             ] : null,
             'settings' => [
@@ -152,6 +159,33 @@ class BackupController extends Controller
         }
 
         return redirect()->back();
+    }
+
+    /**
+     * How long the last successful backup of each kind took, the estimate a
+     * running one's progress is shown against.
+     *
+     * @return array<string, int>
+     */
+    private function lastDurations(): array
+    {
+        $durations = [];
+
+        foreach (BackupType::cases() as $type) {
+            $last = BackupRun::query()
+                ->where('type', $type)
+                ->where('status', BackupRunStatus::Succeeded)
+                ->whereNotNull('started_at')
+                ->whereNotNull('finished_at')
+                ->latest('id')
+                ->first();
+
+            if ($last !== null) {
+                $durations[$type->value] = max(1, (int) $last->started_at->diffInSeconds($last->finished_at, true));
+            }
+        }
+
+        return $durations;
     }
 
     private function findOrFail(BackupManager $backups, BackupType $type, string $fileName): Backup

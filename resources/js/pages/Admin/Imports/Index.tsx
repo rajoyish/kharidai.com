@@ -43,6 +43,12 @@ const createdAt = new Intl.DateTimeFormat('en-GB', {
     timeZone: SHOP_TIME_ZONE,
 });
 
+const BATCH_STATUS_VARIANTS = {
+    pending: 'warning',
+    applied: 'success',
+    rejected: 'danger',
+} as const;
+
 export default function ImportsIndex({
     batches,
     suppliers,
@@ -127,9 +133,9 @@ export default function ImportsIndex({
                                         <TableCell>
                                             <Badge
                                                 variant={
-                                                    batch.status === 'pending'
-                                                        ? 'default'
-                                                        : 'outline'
+                                                    BATCH_STATUS_VARIANTS[
+                                                        batch.status
+                                                    ]
                                                 }
                                             >
                                                 {batch.status_label}

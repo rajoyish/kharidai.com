@@ -25,6 +25,19 @@
    ========================================================================== */
 
 @theme {
+    /* An indeterminate progress bar: a segment sweeping across the track. */
+    --animate-progress-indeterminate: progress-indeterminate 1.4s ease-in-out
+        infinite;
+
+    @keyframes progress-indeterminate {
+        from {
+            transform: translateX(-100%);
+        }
+        to {
+            transform: translateX(300%);
+        }
+    }
+
     --font-sans:
         'Geist', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
         'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';

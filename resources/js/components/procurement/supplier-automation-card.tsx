@@ -84,19 +84,17 @@ function ScannerHealth({
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">Scanner</span>
                     {scanner.error_code ? (
-                        <Badge variant="destructive">
-                            {scanner.error_code}
-                        </Badge>
+                        <Badge variant="danger">{scanner.error_code}</Badge>
                     ) : scanner.last_scanned_at ? (
-                        <Badge variant="outline">Healthy</Badge>
+                        <Badge variant="success">Healthy</Badge>
                     ) : (
-                        <Badge variant="outline">Not scanned yet</Badge>
+                        <Badge variant="neutral">Not scanned yet</Badge>
                     )}
                     {!automation.scan_enabled && (
-                        <Badge variant="outline">Off</Badge>
+                        <Badge variant="neutral">Off</Badge>
                     )}
                     {automation.is_verified && (
-                        <Badge variant="outline">Updates stock</Badge>
+                        <Badge variant="info">Updates stock</Badge>
                     )}
                 </div>
                 <Button
@@ -195,7 +193,7 @@ export function SupplierAutomationCard({
     const secretHint = (field: SecretField) =>
         isSet[field] ? (
             <span className="flex items-center gap-3">
-                <Badge variant="outline">Set</Badge>
+                <Badge variant="success">Set</Badge>
                 {field === 'telegram_bot_username' && (
                     <CopyButton
                         value={fetchBotUsername}

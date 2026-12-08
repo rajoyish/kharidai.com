@@ -205,8 +205,8 @@ export default function DeletedOrders({
                                                     return (
                                                         <Badge
                                                             key={type.value}
-                                                            variant="outline"
-                                                            className="gap-1 font-normal text-muted-foreground"
+                                                            variant="neutral"
+                                                            className="gap-1 font-normal"
                                                         >
                                                             <TypeIcon className="size-3" />
                                                             {type.label}
@@ -315,9 +315,12 @@ export default function DeletedOrders({
                     }
                     confirmLabel="Delete permanently"
                     onConfirm={() =>
-                        router.delete(forceDestroyOrder.url(orderToErase.uuid), {
-                            preserveScroll: true,
-                        })
+                        router.delete(
+                            forceDestroyOrder.url(orderToErase.uuid),
+                            {
+                                preserveScroll: true,
+                            },
+                        )
                     }
                     onOpenChange={() => setOrderToErase(null)}
                 />

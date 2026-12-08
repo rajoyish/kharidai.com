@@ -243,7 +243,7 @@ export default function ProductsIndex({
                                                 (category) => (
                                                     <Badge
                                                         key={category.id}
-                                                        variant="secondary"
+                                                        variant="neutral"
                                                     >
                                                         {category.name}
                                                     </Badge>
