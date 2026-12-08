@@ -26,7 +26,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: mbstring, xml, ctype, iconv, intl, pdo, dom, filter, gd, json, libxml
+          extensions: mbstring, xml, ctype, iconv, intl, pdo, dom, filter, gd, json, libxml, zip
           
       - name: Install Composer Dependencies
         run: composer install --prefer-dist --no-interaction --no-progress --no-dev --optimize-autoloader
