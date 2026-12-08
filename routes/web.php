@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\ProductType;
+use App\Http\Controllers\Admin\BackupController;
+use App\Http\Controllers\Admin\BackupImportController;
 use App\Http\Controllers\Admin\CatalogAuditLogController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\DashboardController;
@@ -45,6 +47,8 @@ use App\Http\Controllers\User\NotificationController as UserNotificationControll
 use App\Http\Controllers\User\OrderController;
 use App\Http\Controllers\User\ServiceController as UserServiceController;
 use App\Http\Controllers\User\SubscriptionController as UserSubscriptionController;
+use App\Services\Backups\BackupImporter;
+use App\Services\Backups\BackupManager;
 use Illuminate\Support\Facades\Route;
 
 Route::get('auth/google', [GoogleController::class, 'redirect'])->name('google.redirect');
@@ -266,6 +270,28 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::patch('tithes/{monthlyTithe}/toggle-status', [TitheController::class, 'toggleStatus'])->name('tithes.toggle-status');
     Route::patch('tithes/{monthlyTithe}/orders/{order}/toggle-status', [TitheController::class, 'toggleOrderStatus'])->name('tithes.orders.toggle-status');
     Route::patch('tithes/{monthlyTithe}/services/{serviceEngagement}/toggle-status', [TitheController::class, 'toggleServiceStatus'])->name('tithes.services.toggle-status');
+
+    // Backups. Archives are addressed by kind and file name, both constrained
+    // here and then looked up in the disk listing, never used as a path.
+    Route::get('backups', [BackupController::class, 'index'])->name('backups.index');
+    Route::post('backups', [BackupController::class, 'store'])->name('backups.store');
+    Route::post('backups/clean', [BackupController::class, 'clean'])->name('backups.clean');
+    Route::get('backups/{type}/{fileName}/download', [BackupController::class, 'download'])
+        ->where('fileName', BackupManager::FILE_NAME_PATTERN)
+        ->name('backups.download');
+    // Importing a backup into the local database. Local development only:
+    // the controller answers 404 anywhere else.
+    Route::post('backups/import/upload', [BackupImportController::class, 'upload'])->name('backups.import.upload');
+    Route::post('backups/import/{source}/{fileName}', [BackupImportController::class, 'import'])
+        ->whereIn('source', ['full', 'database', 'uploaded'])
+        ->where('fileName', BackupImporter::UPLOAD_NAME_PATTERN)
+        ->name('backups.import.run');
+    Route::delete('backups/import/uploaded/{fileName}', [BackupImportController::class, 'destroyUpload'])
+        ->where('fileName', BackupImporter::UPLOAD_NAME_PATTERN)
+        ->name('backups.import.destroy-upload');
+    Route::delete('backups/{type}/{fileName}', [BackupController::class, 'destroy'])
+        ->where('fileName', BackupManager::FILE_NAME_PATTERN)
+        ->name('backups.destroy');
 
     Route::get('notifications', [AdminNotificationController::class, 'index'])->name('notifications.index');
     Route::patch('notifications/mark-all-read', [AdminNotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-read');

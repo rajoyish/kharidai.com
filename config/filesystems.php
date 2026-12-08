@@ -47,6 +47,20 @@ return [
             'report' => false,
         ],
 
+        /*
+         * Backup archives (spatie/laravel-backup). Outside storage/app/private
+         * and without `serve`, so no URL can ever reach them: the only way out
+         * is the admin-only download in Admin → Backups. storage/ is excluded
+         * from the deploy's rsync, so archives survive deploys.
+         */
+        'backups' => [
+            'driver' => 'local',
+            'root' => storage_path('app/backups'),
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

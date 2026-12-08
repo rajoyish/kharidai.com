@@ -35,6 +35,7 @@ import {
     ChevronsUpDown,
     History,
     PackagePlus,
+    DatabaseBackup,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -59,6 +60,7 @@ import { home } from '@/routes';
 import { index as noticesIndex } from '@/routes/account/notices';
 import { index as servicesIndex } from '@/routes/account/services';
 import { dashboard as adminDashboard } from '@/routes/admin';
+import { index as adminBackupsIndex } from '@/routes/admin/backups';
 import { index as adminCatalogAuditIndex } from '@/routes/admin/catalog-audit';
 import { index as adminCategoriesIndex } from '@/routes/admin/categories';
 import { index as adminImportsIndex } from '@/routes/admin/imports';
@@ -298,6 +300,11 @@ const adminNavSections: NavSection[] = [
                 title: 'Payment Methods',
                 href: adminPaymentMethodsIndex(),
                 icon: CreditCard,
+            },
+            {
+                title: 'Backups',
+                href: adminBackupsIndex(),
+                icon: DatabaseBackup,
             },
         ],
     },
