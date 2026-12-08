@@ -47,6 +47,7 @@ class SupplierAutomationController extends Controller
                 ? null
                 : json_encode($supplier->scan_recipe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'scan_enabled' => $supplier->scan_enabled,
+            'is_verified' => $supplier->is_verified,
             'default_cost_basis' => $supplier->default_cost_basis->value,
             'default_profit_mode' => $supplier->default_profit_mode,
             'default_target_profit_npr' => $supplier->default_target_profit_npr,
@@ -99,6 +100,7 @@ class SupplierAutomationController extends Controller
             'clear' => 'nullable|array',
             'clear.*' => ['string', Rule::in(Supplier::SECRET_FIELDS)],
             'scan_enabled' => 'required|boolean',
+            'is_verified' => 'sometimes|boolean',
             'default_cost_basis' => ['required', Rule::enum(CostBasis::class)->except([CostBasis::Manual])],
             'default_profit_mode' => 'required|in:amount,margin',
             'default_target_profit_npr' => 'nullable|numeric|min:0|max:99999999',
@@ -111,6 +113,7 @@ class SupplierAutomationController extends Controller
 
         $supplier->fill([
             'scan_enabled' => $validated['scan_enabled'],
+            'is_verified' => $validated['is_verified'] ?? $supplier->is_verified,
             'default_cost_basis' => $validated['default_cost_basis'],
             'default_profit_mode' => $validated['default_profit_mode'],
             'default_target_profit_npr' => $validated['default_target_profit_npr'] ?? null,

@@ -9,8 +9,9 @@ use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * A supplier has a variant again while the variant is still marked out of
- * stock. It is not restocked automatically: an admin decides.
+ * A supplier has a variant again that was marked out of stock. `wasApplied`
+ * says whether it was restocked on its own (a verified supplier's scan, after
+ * a scan took it down) or is still out of stock and waits for an admin.
  */
 class VariantOffersRestocked implements ShouldDispatchAfterCommit
 {
@@ -19,5 +20,6 @@ class VariantOffersRestocked implements ShouldDispatchAfterCommit
     public function __construct(
         public ProductVariant $variant,
         public SupplierOffer $offer,
+        public bool $wasApplied = false,
     ) {}
 }

@@ -238,3 +238,52 @@ it('marks a known offer out of stock from a priceless sold-out line, keeping its
         ->and(SupplierOffer::query()->where('supplier_item_key', 'name:spotify')->exists())->toBeFalse()
         ->and(ImportBatch::query()->sole()->items()->pluck('supplier_item_key')->all())->toBe(['name:canva']);
 });
+
+it('marks a variant out of stock and back in stock on its own when the supplier is verified', function () {
+    $supplier = scannableSupplier();
+    $supplier->update(['is_verified' => true]);
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => $variant->id, 'supplier_item_key' => 'name:netflix', 'supplier_item_name' => 'Netflix', 'cost_credits' => '2']);
+
+    fakeScanner([botSaid('Netflix - 2 sold out')]);
+    app(ScanSupplier::class)->scan($supplier);
+    $afterSellOut = $variant->refresh()->in_stock;
+
+    fakeScanner([botSaid('Netflix - 2')]);
+    app(ScanSupplier::class)->scan($supplier->refresh());
+
+    expect($afterSellOut)->toBeFalse()
+        ->and($variant->refresh()->in_stock)->toBeTrue();
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'marked out of stock automatically'));
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'restocked automatically'));
+});
+
+it('only alerts about a sell-out at a supplier that is not verified', function () {
+    $supplier = scannableSupplier();
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => $variant->id, 'supplier_item_key' => 'name:netflix', 'supplier_item_name' => 'Netflix', 'cost_credits' => '2']);
+    fakeScanner([botSaid('Netflix - 2 sold out')]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect($variant->refresh()->in_stock)->toBeTrue();
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'It is still listed as in stock'));
+});
+
+it('takes nothing down when most of a verified supplier sells out in one scan', function () {
+    $supplier = scannableSupplier();
+    $supplier->update(['is_verified' => true]);
+    $names = ['Netflix', 'Spotify', 'Canva', 'Disney', 'Hulu'];
+
+    foreach ($names as $name) {
+        SupplierOffer::factory()->for($supplier)->create(['supplier_item_key' => 'name:'.strtolower($name), 'supplier_item_name' => $name, 'cost_credits' => '2']);
+    }
+
+    fakeScanner([botSaid(implode("\n", array_map(fn (string $name): string => "{$name} - 2 sold out", $names)))]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    expect(ProductVariant::query()->where('in_stock', false)->count())->toBe(0)
+        ->and(SupplierOffer::query()->where('in_stock', true)->count())->toBe(0);
+    Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'sold out in one scan'));
+});

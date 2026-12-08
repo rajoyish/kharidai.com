@@ -25,4 +25,12 @@ class SupplierFactory extends Factory
             'voucher_currency' => 'USD',
         ];
     }
+
+    /**
+     * A supplier whose scans change variant stock on their own.
+     */
+    public function verified(): static
+    {
+        return $this->state(fn (array $attributes) => ['is_verified' => true]);
+    }
 }

@@ -36,6 +36,7 @@ export type SupplierAutomation = {
     has_scan_recipe: boolean;
     scan_recipe: string | null;
     scan_enabled: boolean;
+    is_verified: boolean;
     default_cost_basis: string;
     default_profit_mode: 'amount' | 'margin';
     default_target_profit_npr: string | null;
@@ -93,6 +94,9 @@ function ScannerHealth({
                     )}
                     {!automation.scan_enabled && (
                         <Badge variant="outline">Off</Badge>
+                    )}
+                    {automation.is_verified && (
+                        <Badge variant="outline">Updates stock</Badge>
                     )}
                 </div>
                 <Button
@@ -156,6 +160,7 @@ export function SupplierAutomationCard({
         scan_recipe: automation.scan_recipe ?? '',
         clear: [] as SecretField[],
         scan_enabled: automation.scan_enabled,
+        is_verified: automation.is_verified,
         default_cost_basis: automation.default_cost_basis,
         default_profit_mode: automation.default_profit_mode,
         default_target_profit_npr: automation.default_target_profit_npr ?? '',
@@ -285,6 +290,22 @@ export function SupplierAutomationCard({
                             checked={form.data.scan_enabled}
                             onCheckedChange={(checked) =>
                                 form.setData('scan_enabled', checked)
+                            }
+                            className="my-2"
+                        />
+                    </FormField>
+                    <FormField
+                        id="is_verified"
+                        label="Verified supplier"
+                        hint="Scans mark linked variants out of stock and back in stock without asking. You still get a message for each change, with a button to undo it."
+                        error={form.errors.is_verified}
+                        className="sm:col-span-2"
+                    >
+                        <Switch
+                            id="is_verified"
+                            checked={form.data.is_verified}
+                            onCheckedChange={(checked) =>
+                                form.setData('is_verified', checked)
                             }
                             className="my-2"
                         />

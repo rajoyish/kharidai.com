@@ -4,6 +4,7 @@ namespace App\Services\Telegram\Scanner;
 
 use App\Enums\CatalogChangeSource;
 use App\Enums\ImportBatchSource;
+use App\Enums\StockSync;
 use App\Models\ImportBatch;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
@@ -28,6 +29,13 @@ use Illuminate\Support\Facades\DB;
  * A full scan also notices what is gone: a linked item missing from enough
  * consecutive scans counts as out of stock. A forwarded message is never the
  * whole catalog, so it never marks anything missing.
+ *
+ * A scan of a verified supplier also changes the stock of the variants it
+ * touched, without asking (see ActiveOfferSelector). Forwarded messages and
+ * unverified suppliers only alert. When a large share of a verified
+ * supplier's linked items sell out in one scan, the scan more likely misread
+ * the bot than emptied the shelf, so that scan restocks but takes nothing
+ * down, and says so.
  */
 class ApplyScanObservations
 {
@@ -38,12 +46,14 @@ class ApplyScanObservations
 
     /**
      * @param  list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>  $observations
-     * @return array{updated: int, out_of_stock: int, batch: ImportBatch|null}
+     * @return array{updated: int, out_of_stock: int, batch: ImportBatch|null, stock_sync: StockSync}
      */
     public function apply(Supplier $supplier, array $observations, bool $isFullCatalog, ImportBatchSource $source, ?User $user = null): array
     {
-        [$touchedVariantIds, $forReview, $updated, $outOfStock] = DB::transaction(function () use ($supplier, $observations, $isFullCatalog): array {
+        [$touchedVariantIds, $forReview, $updated, $outOfStock, $linkedInStock, $linkedSoldOut] = DB::transaction(function () use ($supplier, $observations, $isFullCatalog): array {
             $offers = SupplierOffer::query()->where('supplier_id', $supplier->id)->lockForUpdate()->get()->keyBy('supplier_item_key');
+            $linkedInStock = $offers->filter(fn (SupplierOffer $offer): bool => $offer->product_variant_id !== null && $offer->in_stock)->count();
+            $linkedSoldOut = 0;
             $touched = [];
             $forReview = [];
             $updated = 0;
@@ -86,6 +96,7 @@ class ApplyScanObservations
 
                     if ($offer->product_variant_id !== null) {
                         $touched[$offer->product_variant_id] = true;
+                        $linkedSoldOut += $offer->isDirty('in_stock') && ! $offer->in_stock ? 1 : 0;
                     }
                 }
 
@@ -116,6 +127,7 @@ class ApplyScanObservations
 
                         if ($offer->product_variant_id !== null) {
                             $touched[$offer->product_variant_id] = true;
+                            $linkedSoldOut++;
                         }
                     }
 
@@ -123,15 +135,32 @@ class ApplyScanObservations
                 }
             }
 
-            return [array_keys($touched), $forReview, $updated, $outOfStock];
+            return [array_keys($touched), $forReview, $updated, $outOfStock, $linkedInStock, $linkedSoldOut];
         });
 
+        $stockSync = $this->stockSync($supplier, $source, $linkedInStock, $linkedSoldOut);
+
         foreach (ProductVariant::query()->whereKey($touchedVariantIds)->get() as $variant) {
-            $this->selector->reselect($variant, CatalogChangeSource::Scan, $user);
+            $this->selector->reselect($variant, CatalogChangeSource::Scan, $user, $stockSync);
         }
 
         $batch = $forReview === [] ? null : $this->builder->build($supplier, $source, $forReview, $user, false)->batch;
 
-        return ['updated' => $updated, 'out_of_stock' => $outOfStock, 'batch' => $batch];
+        return ['updated' => $updated, 'out_of_stock' => $outOfStock, 'batch' => $batch, 'stock_sync' => $stockSync];
+    }
+
+    /**
+     * How far this run may change variant stock on its own.
+     */
+    private function stockSync(Supplier $supplier, ImportBatchSource $source, int $linkedInStock, int $linkedSoldOut): StockSync
+    {
+        if ($source !== ImportBatchSource::Scan || ! $supplier->is_verified) {
+            return StockSync::AlertOnly;
+        }
+
+        $isMassSellOut = $linkedSoldOut >= (int) config('telegram.scanner.mass_sell_out.min_items')
+            && $linkedSoldOut > $linkedInStock * (float) config('telegram.scanner.mass_sell_out.share');
+
+        return $isMassSellOut ? StockSync::RestockOnly : StockSync::Apply;
     }
 }

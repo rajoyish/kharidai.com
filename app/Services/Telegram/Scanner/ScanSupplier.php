@@ -3,6 +3,7 @@
 namespace App\Services\Telegram\Scanner;
 
 use App\Enums\ImportBatchSource;
+use App\Enums\StockSync;
 use App\Models\Supplier;
 use App\Services\Telegram\AdminBot\AdminNotifier;
 use App\Services\Telegram\AdminBot\BotReply;
@@ -143,6 +144,13 @@ class ScanSupplier
             'last_scan_error' => null,
             'last_scan_error_at' => null,
         ])->save();
+
+        if ($applied['stock_sync'] === StockSync::RestockOnly) {
+            $this->notifier->send(
+                BotReply::text('⚠️ Most linked items at '.e($supplier->name).' sold out in one scan. That looks more like a changed bot than an empty shop, so nothing was marked out of stock automatically. Check the recipe, then act on the sell-out alerts.'),
+                'scanner:'.$supplier->id.':mass-sell-out',
+            );
+        }
 
         return [...$outcome, 'updated' => $applied['updated'], 'out_of_stock' => $applied['out_of_stock'], 'batch_id' => $applied['batch']?->id];
     }

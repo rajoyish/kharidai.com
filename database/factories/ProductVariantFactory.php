@@ -32,4 +32,12 @@ class ProductVariantFactory extends Factory
     {
         return $this->state(fn (array $attributes) => ['in_stock' => false]);
     }
+
+    /**
+     * Taken off sale by a verified supplier's scan rather than by an admin.
+     */
+    public function autoOutOfStock(): static
+    {
+        return $this->state(fn (array $attributes) => ['in_stock' => false, 'auto_out_of_stock_at' => now()]);
+    }
 }

@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\CatalogChangeSource;
+use App\Enums\StockSync;
 use App\Events\ActiveOfferChanged;
 use App\Events\OfferCostChanged;
 use App\Events\VariantOffersExhausted;
+use App\Events\VariantOffersRestocked;
 use App\Models\CatalogAuditLog;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
@@ -15,12 +17,12 @@ use Illuminate\Support\Facades\Event;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Event::fake([ActiveOfferChanged::class, OfferCostChanged::class, VariantOffersExhausted::class]);
+    Event::fake([ActiveOfferChanged::class, OfferCostChanged::class, VariantOffersExhausted::class, VariantOffersRestocked::class]);
 });
 
-function reselect(ProductVariant $variant): ?SupplierOffer
+function reselect(ProductVariant $variant, StockSync $stockSync = StockSync::AlertOnly): ?SupplierOffer
 {
-    return app(ActiveOfferSelector::class)->reselect($variant, CatalogChangeSource::Scan);
+    return app(ActiveOfferSelector::class)->reselect($variant, CatalogChangeSource::Scan, null, $stockSync);
 }
 
 it('buys from the cheapest offer in stock without touching the selling price', function () {
@@ -118,4 +120,85 @@ it('records nothing when the winning offer is already active', function () {
 
     Event::assertNothingDispatched();
     expect(CatalogAuditLog::query()->count())->toBe(0);
+});
+
+it('marks a variant out of stock on its own once no supplier has it, and unlists a product with nothing left', function () {
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($variant, 'variant')->for(Supplier::factory()->verified())->outOfStock()->create();
+
+    reselect($variant, StockSync::Apply);
+
+    $variant->refresh();
+    expect($variant->in_stock)->toBeFalse()
+        ->and($variant->auto_out_of_stock_at)->not->toBeNull()
+        ->and($variant->product->refresh()->has_variant_in_stock)->toBeFalse();
+    Event::assertDispatched(VariantOffersExhausted::class, fn (VariantOffersExhausted $event) => $event->wasApplied);
+    $this->assertDatabaseHas('catalog_audit_logs', [
+        'auditable_id' => $variant->id,
+        'action' => 'variant_marked_out_of_stock',
+        'source' => CatalogChangeSource::Scan->value,
+    ]);
+});
+
+it('keeps a variant on sale while any supplier still has it', function () {
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($variant, 'variant')->for(Supplier::factory()->verified())->outOfStock()->create();
+    SupplierOffer::factory()->for($variant, 'variant')->create();
+
+    reselect($variant, StockSync::Apply);
+
+    expect($variant->refresh()->in_stock)->toBeTrue();
+    Event::assertNotDispatched(VariantOffersExhausted::class);
+});
+
+it('marks a variant pinned to a sold-out offer out of stock when no other supplier has it', function () {
+    $variant = ProductVariant::factory()->create();
+    $pinned = SupplierOffer::factory()->for($variant, 'variant')->for(Supplier::factory()->verified())->outOfStock()->create();
+    $variant->forceFill(['pinned_supplier_offer_id' => $pinned->id])->save();
+
+    expect(reselect($variant, StockSync::Apply)->is($pinned))->toBeTrue()
+        ->and($variant->refresh()->in_stock)->toBeFalse();
+});
+
+it('only alerts about a sell-out when allowed to restock alone', function () {
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($variant, 'variant')->for(Supplier::factory()->verified())->outOfStock()->create();
+
+    reselect($variant, StockSync::RestockOnly);
+
+    expect($variant->refresh()->in_stock)->toBeTrue();
+    Event::assertDispatched(VariantOffersExhausted::class, fn (VariantOffersExhausted $event) => ! $event->wasApplied);
+});
+
+it('restocks a variant a scan took down once a verified supplier has it again', function () {
+    $variant = ProductVariant::factory()->autoOutOfStock()->create();
+    $offer = SupplierOffer::factory()->for($variant, 'variant')->for(Supplier::factory()->verified())->create();
+
+    reselect($variant, StockSync::RestockOnly);
+
+    $variant->refresh();
+    expect($variant->in_stock)->toBeTrue()
+        ->and($variant->auto_out_of_stock_at)->toBeNull();
+    Event::assertDispatched(VariantOffersRestocked::class, fn (VariantOffersRestocked $event) => $event->wasApplied && $event->offer->is($offer));
+    $this->assertDatabaseHas('catalog_audit_logs', ['auditable_id' => $variant->id, 'action' => 'variant_restocked']);
+});
+
+it('only alerts about a restock it may not apply', function (string $case) {
+    $variant = ProductVariant::factory()->state($case === 'admin took it down' ? ['in_stock' => false] : ['in_stock' => false, 'auto_out_of_stock_at' => now()])->create();
+    $supplier = $case === 'unverified supplier' ? Supplier::factory() : Supplier::factory()->verified();
+    SupplierOffer::factory()->for($variant, 'variant')->for($supplier)->create();
+
+    reselect($variant, $case === 'alert only' ? StockSync::AlertOnly : StockSync::Apply);
+
+    expect($variant->refresh()->in_stock)->toBeFalse();
+    Event::assertDispatched(VariantOffersRestocked::class, fn (VariantOffersRestocked $event) => ! $event->wasApplied);
+})->with(['admin took it down', 'unverified supplier', 'alert only']);
+
+it('forgets that a scan took a variant down once an admin changes its stock', function () {
+    $variant = ProductVariant::factory()->autoOutOfStock()->create();
+
+    $variant->update(['in_stock' => true]);
+    $variant->update(['in_stock' => false]);
+
+    expect($variant->refresh()->auto_out_of_stock_at)->toBeNull();
 });
