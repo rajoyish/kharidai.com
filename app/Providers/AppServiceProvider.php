@@ -11,6 +11,7 @@ use App\Observers\OrderObserver;
 use App\Observers\ProductObserver;
 use App\Observers\ServiceEngagementObserver;
 use App\Services\Mail\QuotaAwareMailManager;
+use App\Services\Telegram\AdminBot\ActivityAlerts;
 use App\Services\Telegram\AdminBot\CatalogAlerts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -79,6 +80,10 @@ class AppServiceProvider extends ServiceProvider
         // Supplier offer alerts for the admin Telegram bot. Subscribed here, and
         // kept out of app/Listeners, so event discovery cannot add it twice.
         Event::subscribe(CatalogAlerts::class);
+
+        // New account and new order alerts for the same bot, kept out of
+        // app/Listeners for the same reason.
+        Event::subscribe(ActivityAlerts::class);
     }
 
     /**

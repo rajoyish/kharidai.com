@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $hidden_description
  * @property float $price_npr
  * @property bool $in_stock
+ * @property Carbon|null $auto_out_of_stock_at When a verified supplier's scan took the variant off sale; null when an admin set the stock.
  * @property float $purchase_price_npr
  * @property int|null $supplier_id
  * @property string|null $supplier_cost_credits
@@ -70,7 +71,7 @@ class ProductVariant extends Model
      *
      * @var list<string>
      */
-    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id', 'hidden_description'];
+    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id', 'hidden_description', 'auto_out_of_stock_at'];
 
     /**
      * Every procurement field an admin screen opts back in to.
@@ -85,6 +86,14 @@ class ProductVariant extends Model
      */
     protected static function booted(): void
     {
+        // Any stock change that does not set the flag itself is a person's
+        // decision, so a later scan must not undo it.
+        static::saving(function (ProductVariant $variant): void {
+            if ($variant->isDirty('in_stock') && ! $variant->isDirty('auto_out_of_stock_at')) {
+                $variant->auto_out_of_stock_at = null;
+            }
+        });
+
         static::saved(function (ProductVariant $variant): void {
             if ($variant->wasRecentlyCreated || $variant->wasChanged('in_stock')) {
                 Product::query()->whereKey($variant->product_id)->first()?->refreshVariantStock();
@@ -105,6 +114,7 @@ class ProductVariant extends Model
             'supplier_cost_credits' => WalletCredits::class,
             'validity_months' => 'integer',
             'in_stock' => 'boolean',
+            'auto_out_of_stock_at' => 'datetime',
             'show_pricing' => 'boolean',
             'colors' => 'array',
             'sizes' => 'array',

@@ -34,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $credentials
  * @property array<string, mixed>|null $scan_recipe
  * @property bool $scan_enabled
+ * @property bool $is_verified Whether this supplier's scans may change variant stock without asking.
  * @property CostBasis $default_cost_basis
  * @property string $default_profit_mode
  * @property string|null $default_target_profit_npr
@@ -48,7 +49,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'platform', 'contact', 'shop_url', 'voucher_currency', 'notes', 'telegram_bot_username', 'credentials', 'scan_recipe', 'scan_enabled', 'default_cost_basis', 'default_profit_mode', 'default_target_profit_npr', 'default_target_margin_percent', 'default_rounding'])]
+#[Fillable(['name', 'platform', 'contact', 'shop_url', 'voucher_currency', 'notes', 'telegram_bot_username', 'credentials', 'scan_recipe', 'scan_enabled', 'is_verified', 'default_cost_basis', 'default_profit_mode', 'default_target_profit_npr', 'default_target_margin_percent', 'default_rounding'])]
 #[Hidden(self::SECRET_FIELDS)]
 class Supplier extends Model
 {
@@ -75,6 +76,7 @@ class Supplier extends Model
             'credentials' => 'encrypted',
             'scan_recipe' => 'encrypted:array',
             'scan_enabled' => 'boolean',
+            'is_verified' => 'boolean',
             'default_cost_basis' => CostBasis::class,
             'default_target_profit_npr' => 'decimal:2',
             'default_target_margin_percent' => 'decimal:2',

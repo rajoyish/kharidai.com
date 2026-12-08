@@ -45,6 +45,9 @@ return [
 
     'alerts' => [
         'repeat_after_hours' => 6,
+
+        // The shop's own time, for times written into alerts.
+        'time_zone' => 'Asia/Kathmandu',
     ],
 
     /*
@@ -77,6 +80,15 @@ return [
         // Consecutive full scans an item must be missing from before it counts
         // as out of stock, so one glitchy scan raises no false alarm.
         'missing_scans_threshold' => 2,
+
+        // A verified supplier's scan marks variants out of stock on its own,
+        // unless at least `min_items` linked items, and more than `share` of
+        // those that were in stock, sold out in that one scan. Then it only
+        // alerts, as a broken recipe or bot is likelier than an empty shop.
+        'mass_sell_out' => [
+            'min_items' => 5,
+            'share' => 0.5,
+        ],
     ],
 
 ];

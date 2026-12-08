@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Enums\SignUpMethod;
+use App\Events\AccountCreated;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Exception;
@@ -41,6 +43,12 @@ class GoogleController extends Controller
                 'google_id' => $googleUser->getId(),
                 'avatar' => $googleUser->getAvatar(),
             ]);
+
+            // A returning user, or one who first registered with a password,
+            // is not a new account.
+            if ($user->wasRecentlyCreated) {
+                AccountCreated::dispatch($user, SignUpMethod::Google);
+            }
 
             if ($user->banned_at) {
                 Inertia::flash('toast', ['type' => 'error', 'message' => 'Your account has been banned.']);

@@ -234,3 +234,14 @@ it('lets a supplier without its own margin use the shop default', function () {
         ->and($supplier->telegram_bot_username)->toBe('@example_shop_bot')
         ->and(app(SupplierPricingRule::class)->quoteInput($supplier, '1')['target_margin_percent'])->toBe('20');
 });
+
+it('marks a supplier verified so its scans change stock', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+
+    $this->actingAs($admin)
+        ->patch(route('admin.suppliers.automation.update', $supplier), automationPayload(['is_verified' => true]))
+        ->assertRedirect();
+
+    expect($supplier->refresh()->is_verified)->toBeTrue();
+});

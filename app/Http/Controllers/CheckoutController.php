@@ -6,6 +6,7 @@ use App\Enums\EngagementSource;
 use App\Enums\EngagementStatus;
 use App\Enums\PaymentOption;
 use App\Enums\ProductType;
+use App\Events\OrderReceived;
 use App\Mail\OrderConfirmation;
 use App\Mail\OrderPlaced;
 use App\Models\Cart;
@@ -232,6 +233,7 @@ class CheckoutController extends Controller
 
         $admins = User::where('is_admin', true)->get();
         Notification::send($admins, new OrderPlacedNotification($order));
+        OrderReceived::dispatch($order);
 
         $this->sendOrderEmails($order);
 

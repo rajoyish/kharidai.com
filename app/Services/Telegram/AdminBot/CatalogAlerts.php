@@ -15,7 +15,8 @@ use Illuminate\Events\Dispatcher;
 
 /**
  * Tells the super admin about supplier offer changes, with buttons to act on
- * them. Nothing here changes the catalog by itself.
+ * them. Nothing here changes the catalog by itself: a stock change a verified
+ * supplier's scan already made is reported, with a button to undo it.
  *
  * Queued, so a scan or a webhook never waits on Telegram. Kept out of
  * app/Listeners and registered by subscription in AppServiceProvider, so event
@@ -69,6 +70,19 @@ class CatalogAlerts implements ShouldQueue
     public function offersExhausted(VariantOffersExhausted $event): void
     {
         $variant = $event->variant->loadMissing('product');
+        $adminLink = [Keyboard::link('🌐 Open in admin', route('admin.products.variants.pricing.show', ['product' => $variant->product, 'variant' => $variant]))];
+
+        if ($event->wasApplied) {
+            $this->notifier->send(new BotReply(
+                '🔴 No supplier has <b>'.$this->name($variant).'</b> in stock, so it was marked out of stock automatically.',
+                [
+                    [Keyboard::style($this->callbacks->button('🟢 Undo: restock', 'variant.toggle_stock', ['id' => $variant->id]), 'success')],
+                    $adminLink,
+                ],
+            ), "auto-out:{$variant->id}");
+
+            return;
+        }
 
         $this->notifier->send(new BotReply(
             '🔴 No supplier has <b>'.$this->name($variant).'</b> in stock. It is still listed as in stock.',
@@ -77,7 +91,7 @@ class CatalogAlerts implements ShouldQueue
                     Keyboard::style($this->callbacks->button('🔴 Mark out of stock', 'variant.toggle_stock', ['id' => $variant->id]), 'danger'),
                     $this->callbacks->button('🙈 Ignore', 'alert.ignore'),
                 ],
-                [Keyboard::link('🌐 Open in admin', route('admin.products.variants.pricing.show', ['product' => $variant->product, 'variant' => $variant]))],
+                $adminLink,
             ],
         ), "exhausted:{$variant->id}");
     }
@@ -86,6 +100,18 @@ class CatalogAlerts implements ShouldQueue
     {
         $variant = $event->variant->loadMissing('product');
         $event->offer->loadMissing('supplier');
+
+        if ($event->wasApplied) {
+            $this->notifier->send(new BotReply(
+                '🟢 '.e($event->offer->supplier->name).' has <b>'.$this->name($variant).'</b> again, so it was restocked automatically.',
+                [
+                    [Keyboard::style($this->callbacks->button('🔴 Undo: mark out of stock', 'variant.toggle_stock', ['id' => $variant->id]), 'danger')],
+                    [Keyboard::link('🌐 Open in admin', route('admin.products.variants.pricing.show', ['product' => $variant->product, 'variant' => $variant]))],
+                ],
+            ), "auto-restocked:{$variant->id}");
+
+            return;
+        }
 
         $this->notifier->send(new BotReply(
             '🟢 '.e($event->offer->supplier->name).' has <b>'.$this->name($variant).'</b> again. It is still marked out of stock.',
