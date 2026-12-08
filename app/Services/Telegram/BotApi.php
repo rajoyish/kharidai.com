@@ -45,32 +45,20 @@ class BotApi
         ], fn (mixed $value): bool => $value !== null));
     }
 
+    /**
+     * Install the persistent reply-keyboard button that reopens the admin menu.
+     * Plain text, so the chat's media tab stays empty.
+     */
     public function sendMenuLauncher(int $chatId, string $label): void
     {
-        $replyMarkup = [
-            'keyboard' => [[['text' => $label, 'style' => 'success']]],
-            'resize_keyboard' => true,
-            'is_persistent' => true,
-        ];
-        $caption = 'Tap the button below at any time to reopen the admin menu.';
-        $logoPath = public_path('images/logo-email.png');
-
-        if (is_readable($logoPath)) {
-            $logo = file_get_contents($logoPath);
-
-            if ($logo !== false && $this->call('sendPhoto', [
-                'chat_id' => $chatId,
-                'caption' => $caption,
-                'reply_markup' => json_encode($replyMarkup, JSON_THROW_ON_ERROR),
-            ], client: $this->client()->withOptions(['headers' => null])->acceptJson()->attach('photo', $logo, 'kharidai.png')) !== null) {
-                return;
-            }
-        }
-
         $this->call('sendMessage', [
             'chat_id' => $chatId,
-            'text' => $caption,
-            'reply_markup' => $replyMarkup,
+            'text' => 'Tap the button below at any time to reopen the admin menu.',
+            'reply_markup' => [
+                'keyboard' => [[['text' => $label, 'style' => 'success']]],
+                'resize_keyboard' => true,
+                'is_persistent' => true,
+            ],
         ]);
     }
 
@@ -224,14 +212,14 @@ class BotApi
      * @param  array<string, mixed>  $parameters
      * @return array<string, mixed>|null The method's result, or null on any failure.
      */
-    private function call(string $method, array $parameters, int $timeoutSeconds = 10, ?PendingRequest $client = null): ?array
+    private function call(string $method, array $parameters, int $timeoutSeconds = 10): ?array
     {
         if (! $this->isConfigured()) {
             return null;
         }
 
         try {
-            $response = ($client ?? $this->client())->timeout($timeoutSeconds)->post($method, $parameters);
+            $response = $this->client()->timeout($timeoutSeconds)->post($method, $parameters);
         } catch (ConnectionException) {
             Log::warning('Telegram Bot API unreachable.', ['method' => $method]);
 

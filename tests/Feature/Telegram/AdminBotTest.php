@@ -280,8 +280,8 @@ it('opens the menu and lets the admin search or navigate with buttons', function
 
     $this->postJson($webhook, botMessage(['text' => '/menu']), $headers)->assertOk();
 
-    expect(sentTexts())->toBe(["🏪 <b>Kharidai Admin</b>\n🟢 1 live product · 📥 1 to review"]);
-    $menu = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'))->first()[0];
+    expect(sentTexts())->toBe(['Tap the button below at any time to reopen the admin menu.', "🏪 <b>Kharidai Admin</b>\n🟢 1 live product · 📥 1 to review"]);
+    $menu = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage'))->values()->get(1)[0];
     [$browse, $search, $batches, $scanner, $help] = array_merge(...$menu['reply_markup']['inline_keyboard']);
     expect([$browse['text'], $search['text'], $batches['text'], $scanner['text'], $help['text']])->toBe(['🛍 Products', '🔎 Find', '📥 Imports (1)', '🛰 Scanner', '❔ Help']);
     expect([$browse['style'], $batches['style']])->toBe(['primary', 'success']);
@@ -292,10 +292,10 @@ it('opens the menu and lets the admin search or navigate with buttons', function
     $this->postJson($webhook, botButton($scanner['callback_data']), $headers)->assertOk();
     $this->postJson($webhook, botButton($browse['callback_data']), $headers)->assertOk();
 
-    expect(sentTexts()[2])->toStartWith('🔎 <b>1 match</b> for <b>Netflix</b>');
-    expect(sentTexts()[3])->toContain('Import batches');
-    expect(sentTexts()[4])->toContain('Supplier scanner');
-    expect(sentTexts()[5])->toBe('🛍 <b>Available products</b> · page 1');
+    expect(sentTexts()[3])->toStartWith('🔎 <b>1 match</b> for <b>Netflix</b>');
+    expect(sentTexts()[4])->toContain('Import batches');
+    expect(sentTexts()[5])->toContain('Supplier scanner');
+    expect(sentTexts()[6])->toBe('🛍 <b>Available products</b> · page 1');
 });
 
 it('lists storefront-available products alphabetically and opens them by button', function () {
@@ -347,24 +347,19 @@ it('explains when no products are available', function () {
     expect(sentTexts())->toBe(['🛍 No products are currently available.']);
 });
 
-it('installs a persistent menu launcher with the Kharidai wordmark', function () {
+it('installs a persistent menu launcher as plain text, so no image piles up in the chat', function () {
     $this->postJson(route('telegram.webhook', 'path-token'), botMessage(['text' => '/start']), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])
         ->assertOk();
 
-    Http::assertSent(function (Request $request): bool {
-        if (! str_ends_with($request->url(), '/sendPhoto') || ! $request->hasFile('photo', null, 'kharidai.png')) {
-            return false;
-        }
-
-        $parts = array_column($request->data(), 'contents', 'name');
-
-        return (int) $parts['chat_id'] === ADMIN_TELEGRAM_ID
-            && json_decode($parts['reply_markup'], true) === [
-                'keyboard' => [[['text' => '🏠 Admin menu', 'style' => 'success']]],
-                'resize_keyboard' => true,
-                'is_persistent' => true,
-            ];
-    });
+    Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendPhoto'));
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage')
+        && $request['chat_id'] === ADMIN_TELEGRAM_ID
+        && $request['text'] === 'Tap the button below at any time to reopen the admin menu.'
+        && $request['reply_markup'] === [
+            'keyboard' => [[['text' => '🏠 Admin menu', 'style' => 'success']]],
+            'resize_keyboard' => true,
+            'is_persistent' => true,
+        ]);
 });
 
 it('opens the inline menu again from the persistent launcher without reinstalling it', function (string $label) {
@@ -437,6 +432,25 @@ function lastButtons(): array
     return array_column(array_merge(...($reply['reply_markup']['inline_keyboard'] ?? [])), null, 'text');
 }
 
+it('lists a batch\'s items left-aligned in the message and numbers their buttons', function () {
+    $batch = ImportBatch::factory()->create();
+    $items = ImportBatchItem::factory()->for($batch, 'batch')->count(9)->create();
+    $items[0]->update(['decision' => ImportItemDecision::Skip, 'payload' => [...$items[0]->payload, 'name' => 'GPT <Pro> & Team 1M']]);
+    $callback = app(CallbackStore::class)->button('Open', 'batch.show', ['id' => $batch->id])['callback_data'];
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'])->assertOk();
+
+    $reply = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/editMessageText'))->last()[0];
+    $rows = $reply['reply_markup']['inline_keyboard'];
+
+    expect($reply['text'])->toContain('<b>1.</b> ⏭ GPT &lt;Pro&gt; &amp; Team 1M · ')
+        ->toContain('<b>8.</b> ⚪ '.e($items[7]->payload['name']))
+        ->not->toContain('<b>9.</b>')
+        ->and(array_column($rows[0], 'text'))->toBe(['⏭ 1', '⚪ 2', '⚪ 3', '⚪ 4'])
+        ->and(array_column($rows[1], 'text'))->toBe(['⚪ 5', '⚪ 6', '⚪ 7', '⚪ 8'])
+        ->and(array_column($rows[2], 'text'))->toBe(['📄 1/2', 'Next ▶️']);
+});
+
 it('edits a new import item and adds it to the catalog from the bot', function () {
     $item = ImportBatchItem::factory()->create();
     $webhook = route('telegram.webhook', 'path-token');
@@ -444,7 +458,7 @@ it('edits a new import item and adds it to the catalog from the bot', function (
 
     $this->postJson($webhook, botMessage(['text' => '/batches']), $headers)->assertOk();
     $this->postJson($webhook, botButton(array_values(lastButtons())[0]['callback_data']), $headers)->assertOk();
-    $this->postJson($webhook, botButton(collect(lastButtons())->first(fn (array $button, string $text): bool => str_contains($text, $item->payload['name']))['callback_data']), $headers)->assertOk();
+    $this->postJson($webhook, botButton(lastButtons()['⚪ 1']['callback_data']), $headers)->assertOk();
     $itemButtons = lastButtons();
 
     $this->postJson($webhook, botButton($itemButtons['✏️ Title']['callback_data']), $headers)->assertOk();
