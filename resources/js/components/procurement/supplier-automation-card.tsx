@@ -1,8 +1,10 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, useHttp } from '@inertiajs/react';
 import {
+    botUsername,
     scanNow,
     update as updateAutomation,
 } from '@/actions/App/Http/Controllers/Admin/SupplierAutomationController';
+import { CopyButton } from '@/components/copy-button';
 import { FormField } from '@/components/procurement/form-field';
 import type { Option } from '@/components/procurement/price-calculator';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +34,7 @@ export type SupplierAutomation = {
     has_telegram_bot_username: boolean;
     has_credentials: boolean;
     has_scan_recipe: boolean;
+    scan_recipe: string | null;
     scan_enabled: boolean;
     default_cost_basis: string;
     default_profit_mode: 'amount' | 'margin';
@@ -131,8 +134,10 @@ type SecretField = 'telegram_bot_username' | 'credentials' | 'scan_recipe';
 /**
  * The supplier's private bot details and the pricing rule imports use.
  *
- * The bot details are write-only: the page only knows whether each is set.
- * Leaving a field blank keeps what is stored.
+ * The bot username and login details are write-only: the page only knows
+ * whether each is set, and leaving one blank keeps what is stored. The bot
+ * username can be copied; it is fetched on click so the page never holds it.
+ * The scan recipe is sent back so it can be edited in place.
  */
 export function SupplierAutomationCard({
     supplierId,
@@ -148,7 +153,7 @@ export function SupplierAutomationCard({
     const form = useForm({
         telegram_bot_username: '',
         credentials: '',
-        scan_recipe: '',
+        scan_recipe: automation.scan_recipe ?? '',
         clear: [] as SecretField[],
         scan_enabled: automation.scan_enabled,
         default_cost_basis: automation.default_cost_basis,
@@ -158,6 +163,15 @@ export function SupplierAutomationCard({
             automation.default_target_margin_percent ?? '',
         default_rounding: automation.default_rounding,
     });
+
+    const botUsernameRequest = useHttp<
+        Record<string, never>,
+        { telegram_bot_username: string }
+    >({});
+
+    const fetchBotUsername = async () =>
+        (await botUsernameRequest.get(botUsername.url(supplierId)))
+            .telegram_bot_username;
 
     const isSet: Record<SecretField, boolean> = {
         telegram_bot_username: automation.has_telegram_bot_username,
@@ -177,7 +191,16 @@ export function SupplierAutomationCard({
         isSet[field] ? (
             <span className="flex items-center gap-3">
                 <Badge variant="outline">Set</Badge>
-                <span>Leave blank to keep it.</span>
+                {field === 'telegram_bot_username' && (
+                    <CopyButton
+                        value={fetchBotUsername}
+                        label="bot username"
+                        className="-mx-2"
+                    />
+                )}
+                {field !== 'scan_recipe' && (
+                    <span>Leave blank to keep it.</span>
+                )}
                 <span className="flex items-center gap-1.5">
                     <Checkbox
                         id={`clear_${field}`}
@@ -200,9 +223,9 @@ export function SupplierAutomationCard({
             <CardHeader>
                 <CardTitle>Bot access &amp; pricing rule</CardTitle>
                 <CardDescription>
-                    Bot details are stored encrypted and never shown again after
-                    saving. The pricing rule quotes this supplier&rsquo;s
-                    imported variants.
+                    Bot details are stored encrypted. The bot username and login
+                    details are never shown again after saving. The pricing rule
+                    quotes this supplier&rsquo;s imported variants.
                 </CardDescription>
             </CardHeader>
             <CardContent>
@@ -216,13 +239,20 @@ export function SupplierAutomationCard({
                         event.preventDefault();
                         form.patch(updateAutomation.url(supplierId), {
                             preserveScroll: true,
-                            onSuccess: () =>
+                            onSuccess: (page) => {
                                 form.reset(
                                     'telegram_bot_username',
                                     'credentials',
-                                    'scan_recipe',
                                     'clear',
-                                ),
+                                );
+                                form.setData(
+                                    'scan_recipe',
+                                    (
+                                        page.props
+                                            .automation as SupplierAutomation
+                                    ).scan_recipe ?? '',
+                                );
+                            },
                         });
                     }}
                 >
@@ -285,7 +315,7 @@ export function SupplierAutomationCard({
                     >
                         <Textarea
                             id="scan_recipe"
-                            rows={4}
+                            rows={automation.scan_recipe ? 12 : 4}
                             className="font-mono text-xs"
                             value={form.data.scan_recipe}
                             onChange={(event) =>

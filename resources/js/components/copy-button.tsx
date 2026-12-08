@@ -14,16 +14,51 @@ import { cn } from '@/lib/utils';
 const COPIED_FEEDBACK_MS = 1500;
 
 /**
+ * Copies text that is only fetched once the button is clicked. Safari allows a
+ * clipboard write only during the click itself, so the text goes to the
+ * browser as a promise it waits on instead of being written after the fetch.
+ */
+async function copyWhenResolved(
+    resolve: () => Promise<string>,
+): Promise<boolean> {
+    try {
+        if (
+            typeof ClipboardItem !== 'undefined' &&
+            navigator.clipboard?.write
+        ) {
+            await navigator.clipboard.write([
+                new ClipboardItem({
+                    'text/plain': resolve().then(
+                        (text) => new Blob([text], { type: 'text/plain' }),
+                    ),
+                }),
+            ]);
+        } else {
+            await navigator.clipboard.writeText(await resolve());
+        }
+
+        return true;
+    } catch (error) {
+        console.warn('Copy failed', error);
+
+        return false;
+    }
+}
+
+/**
  * Copies `value` to the clipboard and confirms it by swapping to a checkmark for
  * a moment. The confirmation is local state rather than the hook's `copiedText`
  * so that several buttons sharing a page each own their own feedback.
+ *
+ * `value` may be a function that fetches the text, for values the page must
+ * not hold until they are asked for.
  */
 export function CopyButton({
     value,
     label = 'value',
     className,
 }: {
-    value: string;
+    value: string | (() => Promise<string>);
     /** Names the thing being copied, e.g. "order number", for the tooltip and screen readers. */
     label?: string;
     className?: string;
@@ -45,7 +80,12 @@ export function CopyButton({
     }, [hasCopied]);
 
     const handleCopy = async () => {
-        if (await copy(value)) {
+        const hasCopiedValue =
+            typeof value === 'string'
+                ? await copy(value)
+                : await copyWhenResolved(value);
+
+        if (hasCopiedValue) {
             setHasCopied(true);
         }
     };
@@ -79,7 +119,9 @@ export function CopyButton({
                 </TooltipContent>
             </Tooltip>
             <span aria-live="polite" className="sr-only">
-                {hasCopied ? `${value} copied to clipboard` : ''}
+                {hasCopied
+                    ? `${typeof value === 'string' ? value : label} copied to clipboard`
+                    : ''}
             </span>
         </>
     );

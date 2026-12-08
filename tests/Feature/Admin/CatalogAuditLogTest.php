@@ -46,13 +46,13 @@ it('names products and suppliers instead of showing ids', function () {
     $admin = User::factory()->create(['is_admin' => true]);
     $product = Product::factory()->create(['title' => 'Netflix']);
     $variant = ProductVariant::factory()->create();
-    $supplier = Supplier::factory()->create(['name' => 'Sam\'s Shop']);
+    $supplier = Supplier::factory()->create(['name' => 'Example Shop']);
     CatalogAuditLog::record($variant, 'active_offer_changed', CatalogChangeSource::AdminPanel, $admin, ['supplier_id' => null], ['supplier_id' => $supplier->id]);
     CatalogAuditLog::record($product, 'product_created', CatalogChangeSource::ImportBatch, $admin, null, ['title' => 'Netflix']);
 
     $this->actingAs($admin)->get(route('admin.catalog-audit.index'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('logs.data.0.subject', 'Netflix')
-            ->where('logs.data.1.after.supplier_id', "Sam's Shop")
+            ->where('logs.data.1.after.supplier_id', 'Example Shop')
             ->where('logs.data.1.before.supplier_id', null));
 });

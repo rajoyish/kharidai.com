@@ -189,6 +189,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     // purchases draw them down oldest first.
     Route::resource('suppliers', SupplierController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
     Route::patch('suppliers/{supplier}/automation', [SupplierAutomationController::class, 'update'])->name('suppliers.automation.update');
+    Route::get('suppliers/{supplier}/automation/bot-username', [SupplierAutomationController::class, 'botUsername'])->name('suppliers.automation.bot-username');
     Route::post('suppliers/{supplier}/scan', [SupplierAutomationController::class, 'scanNow'])->name('suppliers.automation.scan');
 
     // Supplier catalogs waiting for review: uploaded JSON, scans, forwarded messages.
