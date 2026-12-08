@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import mergeProduct from '@/actions/App/Http/Controllers/Admin/ProductMergeController';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -48,6 +48,13 @@ export function MergeProductDialog({
     onClose: () => void;
 }) {
     const variants = product.variants ?? [];
+    /**
+     * The dialog's own element, so the product list opens inside it: the
+     * modal dialog blocks clicks on anything rendered outside it.
+     */
+    const [dialogElement, setDialogElement] = useState<HTMLElement | null>(
+        null,
+    );
 
     const form = useForm({
         target_product_id: '',
@@ -83,7 +90,7 @@ export function MergeProductDialog({
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent ref={setDialogElement} className="sm:max-w-lg">
                 <form onSubmit={submit} className="space-y-5">
                     <DialogHeader>
                         <DialogTitle>Merge into another product</DialogTitle>
@@ -125,7 +132,7 @@ export function MergeProductDialog({
                                 }
                                 showClear={selected !== null}
                             />
-                            <ComboboxContent>
+                            <ComboboxContent container={dialogElement}>
                                 <ComboboxEmpty>
                                     No products found.
                                 </ComboboxEmpty>
