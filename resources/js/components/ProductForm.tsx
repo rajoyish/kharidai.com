@@ -47,6 +47,7 @@ import { ImageUpload } from './image-upload';
 import { getProductTypeTheme } from './product-form/product-type-theme';
 import type { ProductTypeTheme } from './product-form/product-type-theme';
 import { ProductTypeFields } from './product-form/ProductTypeFields';
+import { PRODUCT_MEMBERS_DETAILS_ANCHOR } from './product-form/VariantMembersDetailsField';
 
 /** Recommended lengths before search engines truncate the snippet. */
 const SEO_TITLE_LIMIT = 60;
@@ -669,14 +670,19 @@ export function ProductForm({
                                     perk — the backend discards it for other
                                     types, so only show it for digital. */}
                                 {data.type === 'digital' && (
-                                    <div className="grid gap-2">
+                                    <div
+                                        id={PRODUCT_MEMBERS_DETAILS_ANCHOR}
+                                        className="grid scroll-mt-24 gap-2"
+                                    >
                                         <Label htmlFor="hidden_description">
-                                            Hidden Description
+                                            Members-only details
                                         </Label>
                                         <p className="text-sm text-muted-foreground">
                                             Only signed-in customers see this on
                                             the product page. Guests, bots, and
                                             search engines never receive it.
+                                            Every variant without members-only
+                                            details of its own shows these.
                                         </p>
                                         <NovelEditor
                                             initialValue={

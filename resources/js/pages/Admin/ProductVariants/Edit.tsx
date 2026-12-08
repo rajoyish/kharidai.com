@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import type { TermsPreset } from '@/lib/terms-presets';
 import { cn } from '@/lib/utils';
 
 type Product = {
@@ -39,6 +40,7 @@ type Variant = {
     name: string;
     details: string | null;
     hidden_description: string | null;
+    terms_preset_id: number | null;
     price_npr: string;
     purchase_price_npr: string;
     show_pricing: boolean;
@@ -54,9 +56,13 @@ type Variant = {
 export default function EditVariant({
     product,
     variant,
+    termsPresets,
+    productMembersDetails,
 }: {
     product: Product;
     variant: Variant;
+    termsPresets: TermsPreset[];
+    productMembersDetails: string | null;
 }) {
     const isPhysical = product.type === 'physical';
     const isDigital = product.type === 'digital';
@@ -76,6 +82,7 @@ export default function EditVariant({
         name: variant.name,
         details: variant.details || '',
         hidden_description: variant.hidden_description || '',
+        terms_preset_id: variant.terms_preset_id,
         price_npr: variant.price_npr,
         purchase_price_npr: variant.purchase_price_npr || '',
         show_pricing: variant.show_pricing ?? true,
@@ -166,7 +173,19 @@ export default function EditVariant({
                                     onChange={(html) =>
                                         setData('hidden_description', html)
                                     }
-                                    error={errors.hidden_description}
+                                    presets={termsPresets}
+                                    productSlug={product.slug}
+                                    productMembersDetails={
+                                        productMembersDetails
+                                    }
+                                    presetId={data.terms_preset_id}
+                                    onPresetChange={(presetId) =>
+                                        setData('terms_preset_id', presetId)
+                                    }
+                                    error={
+                                        errors.hidden_description ??
+                                        errors.terms_preset_id
+                                    }
                                 />
                             )}
 
