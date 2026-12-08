@@ -38,7 +38,7 @@ afterEach(fn () => File::deleteDirectory($this->storagePath));
 function buttonKeyedSupplier(): Supplier
 {
     return Supplier::factory()->create([
-        'name' => "Sam's Shop",
+        'name' => 'Example Shop',
         'scan_enabled' => false,
         'telegram_bot_username' => '@example_shop_bot',
         'scan_recipe' => ['extract' => ['scope' => 'message', 'pattern' => 'Price:\s*(?<price>[\d.]+)', 'key' => 'button']],
@@ -81,7 +81,7 @@ it('exports a supplier catalog through the scheduler and downloads it with keys 
 
     $response = $this->actingAs($this->admin)->get(route('admin.imports.exports.download', $export));
 
-    $response->assertOk()->assertDownload('sams-shop-batch-'.$export->read_at->format('Ymd-His').'.json');
+    $response->assertOk()->assertDownload('example-shop-batch-'.$export->read_at->format('Ymd-His').'.json');
     expect(json_decode($response->streamedContent(), true))->toBe([
         'schema_version' => 1,
         'full_catalog' => false,
@@ -238,7 +238,7 @@ it('warns about keys the supplier is not known to list', function () {
         ->post(route('admin.imports.check'), ['supplier_id' => $supplier->id, 'file' => jsonUpload(['schema_version' => 1, 'items' => [$item('btn:abc'), $item('netflix')]])])
         ->assertOk()
         ->assertJsonPath('passed', true)
-        ->assertJsonPath('warnings', ["1 key Sam's Shop is not known to list: item 2 (netflix). Keys must stay exactly as exported, or the item arrives as new instead of matching what is already there."]);
+        ->assertJsonPath('warnings', ['1 key Example Shop is not known to list: item 2 (netflix). Keys must stay exactly as exported, or the item arrives as new instead of matching what is already there.']);
 });
 
 it('refuses a check of a file that is not JSON', function () {
