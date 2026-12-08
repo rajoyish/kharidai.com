@@ -32,6 +32,8 @@ class ImportBotActions
 {
     private const ITEMS_PER_PAGE = 8;
 
+    private const ITEM_BUTTONS_PER_ROW = 4;
+
     private const PICKER_LIMIT = 8;
 
     /** The proposal fields the admin can retype, with what the prompt asks for. */
@@ -101,19 +103,33 @@ class ImportBotActions
         if ($pending->isNotEmpty()) {
             $lines[] = '✅ '.$decided.' decided · ⚪ '.($pending->count() - $decided).' to decide';
             $lines[] = '';
-            $lines[] = '<i>Tap an item to edit it and choose what it becomes.</i>';
+            $lines[] = '<i>Tap an item\'s number to edit it and choose what it becomes.</i>';
         }
 
         $pages = max(1, (int) ceil($pending->count() / self::ITEMS_PER_PAGE));
         $page = min(max(1, $page), $pages);
 
-        $keyboard = $pending->forPage($page, self::ITEMS_PER_PAGE)
-            ->map(fn (ImportBatchItem $item): array => [$this->callbacks->button(
-                $this->decisionIcon($item).' '.Str::limit((string) $item->payload['name'], 40).' · '.$this->credits($item->payload['cost_credits']).' cr',
+        // Telegram centres button labels, so the names go in the message,
+        // where they read left-aligned, and the buttons carry only numbers.
+        $onPage = $pending->forPage($page, self::ITEMS_PER_PAGE);
+
+        if ($onPage->isNotEmpty()) {
+            $lines[] = '';
+
+            foreach ($onPage as $index => $item) {
+                $lines[] = '<b>'.($index + 1).'.</b> '.$this->decisionIcon($item).' '.e(Str::limit((string) $item->payload['name'], 60)).' · '.$this->credits($item->payload['cost_credits']).' cr';
+            }
+        }
+
+        $keyboard = $onPage
+            ->map(fn (ImportBatchItem $item, int $index): array => $this->callbacks->button(
+                $this->decisionIcon($item).' '.($index + 1),
                 'item.show',
                 ['id' => $item->id],
-            )])
+            ))
             ->values()
+            ->chunk(self::ITEM_BUTTONS_PER_ROW)
+            ->map(fn ($row): array => $row->values()->all())
             ->all();
 
         if ($pages > 1) {

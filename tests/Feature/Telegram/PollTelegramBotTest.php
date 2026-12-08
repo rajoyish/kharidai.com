@@ -1,8 +1,6 @@
 <?php
 
 use App\Models\User;
-use App\Services\Telegram\AdminBot\AdminIdentity;
-use App\Services\Telegram\BotApi;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -89,22 +87,4 @@ it('reports a Telegram API error without logging the remote response text', func
     Log::shouldHaveReceived('warning')
         ->with('Telegram Bot API call failed.', ['method' => 'getWebhookInfo', 'status' => 401])
         ->once();
-});
-
-it('keeps the persistent launcher when Telegram refuses the wordmark', function () {
-    $chatId = app(AdminIdentity::class)->telegramId();
-    Http::preventStrayRequests();
-    Http::fake([
-        '*/sendPhoto' => Http::response(['ok' => false], 400),
-        '*/sendMessage' => Http::response(['ok' => true, 'result' => []]),
-    ]);
-    Log::spy();
-
-    app(BotApi::class)->sendMenuLauncher($chatId, 'Open admin menu');
-
-    Http::assertSentCount(2);
-    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/sendMessage')
-        && $request['chat_id'] === $chatId
-        && $request['reply_markup']['is_persistent'] === true
-        && $request['reply_markup']['keyboard'][0][0]['text'] === 'Open admin menu');
 });

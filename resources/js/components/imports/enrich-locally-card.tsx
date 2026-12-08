@@ -58,12 +58,15 @@ export function EnrichLocallyCard({
             <CardHeader>
                 <CardTitle>2. Enrich it locally</CardTitle>
                 <CardDescription>
-                    Download both files, open your coding agent in the
-                    kharidai.com repository, and paste the prompt. The agent
-                    writes titles, descriptions, SEO copy and categories, and
+                    Import production into your local database, download both
+                    files, open your coding agent in the kharidai.com
+                    repository, and paste the prompt. The agent reads the local
+                    catalog first, so its titles, variant names, categories and
+                    members-only terms match what the store already sells. It
                     leaves every <code>key</code>, <code>name</code>,{' '}
                     <code>cost_credits</code> and <code>in_stock</code> as
-                    exported.
+                    exported, and ends with a review plan: the decision to pick
+                    for each item.
                 </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5">
@@ -170,10 +173,13 @@ function setupPrompt(entry: CatalogExport | undefined): string {
         `Export: ~/Downloads/${exportName} (${contents})`,
         'Categories: ~/Downloads/categories.json',
         '',
+        "My local database is a fresh import of production. Before writing anything, read it as the skill's step 1 describes: this supplier's existing offers, every product and variant, the categories, the terms presets and the house style. Run read-only queries only.",
+        "Match every item to the live catalog: reuse an existing product's exact title, type, description and categories, follow its variant naming, keep members-only terms that the product or a terms preset already covers null, and never add a duplicate of a product or guide that already exists.",
+        '',
         `Write the result to ~/Downloads/${enrichedName}. Leave the downloaded files unchanged and keep both out of the repository.`,
         'Keep every key, name, cost_credits and in_stock exactly as exported, and keep every item.',
         `Validate with: php artisan suppliers:validate-batch ~/Downloads/${enrichedName} --supplier=${entry?.supplier_id ?? '<id>'}`,
-        'Then give me the review summary the skill describes. I will upload the file myself.',
+        'Then give me the report the skill describes, with the review plan: the decision and target to pick for each item. I will upload the file myself.',
     ].join('\n');
 }
 
