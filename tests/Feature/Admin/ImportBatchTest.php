@@ -578,6 +578,19 @@ it('shows a batch with each new item\'s quote and suggestions', function () {
         );
 });
 
+it('gives each product option its type, so the picker can offer only matching products', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $item = pendingImportItem(Supplier::factory()->create());
+    Product::factory()->create(['title' => 'Alpha Pass']);
+    Product::factory()->physical()->create(['title' => 'Beta Lamp']);
+
+    $this->actingAs($admin)->get(route('admin.imports.show', $item->batch))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('productOptions', fn ($options): bool => collect($options)->contains(fn (array $option): bool => $option['label'] === 'Alpha Pass' && $option['type'] === 'digital')
+                && collect($options)->contains(fn (array $option): bool => $option['label'] === 'Beta Lamp' && $option['type'] === 'physical'))
+        );
+});
+
 it('forbids non-admins from imports', function () {
     $user = User::factory()->create();
     $item = pendingImportItem(Supplier::factory()->create());
