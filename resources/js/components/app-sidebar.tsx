@@ -36,6 +36,7 @@ import {
     History,
     PackagePlus,
     DatabaseBackup,
+    KeyRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -80,6 +81,7 @@ import { index as adminServicesIndex } from '@/routes/admin/services';
 import { index as adminShippingIndex } from '@/routes/admin/shipping';
 import { index as adminSubscriptionsIndex } from '@/routes/admin/subscriptions';
 import { index as adminSuppliersIndex } from '@/routes/admin/suppliers';
+import { index as adminTermsPresetsIndex } from '@/routes/admin/terms-presets';
 import { index as adminTithesIndex } from '@/routes/admin/tithes';
 import { index as adminUsersIndex } from '@/routes/admin/users';
 import { index as ordersIndex } from '@/routes/orders';
@@ -219,6 +221,11 @@ const adminNavSections: NavSection[] = [
                 title: 'Categories',
                 href: adminCategoriesIndex(),
                 icon: Tags,
+            },
+            {
+                title: 'Terms presets',
+                href: adminTermsPresetsIndex(),
+                icon: KeyRound,
             },
             {
                 title: 'Suppliers',

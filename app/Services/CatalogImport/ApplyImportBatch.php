@@ -14,6 +14,7 @@ use App\Models\ImportBatchItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SupplierOffer;
+use App\Models\TermsPreset;
 use App\Models\User;
 use App\Services\Procurement\ActiveOfferSelector;
 use App\Services\Procurement\SupplierPricingRule;
@@ -259,11 +260,19 @@ class ApplyImportBatch
         $isDigital = $product->type === ProductType::Digital;
 
         // Like the admin variant form: validity and members-only text are digital-only.
+        $name = (string) ($proposed['name'] ?? $item->payload['name']);
+        $validityMonths = $isDigital ? ($proposed['validity_months'] ?? null) : null;
+        $hiddenDescription = $isDigital ? PlainTextHtml::from($proposed['hidden_description'] ?? null) : null;
+
+        // Terms written into the file win; without them, a preset's rule may supply them.
+        $termsPreset = $hiddenDescription === null ? TermsPreset::suggestFor($product, $name, $validityMonths) : null;
+
         $created = $this->priceHistory->createFromQuote($product, [
-            'name' => (string) ($proposed['name'] ?? $item->payload['name']),
-            'validity_months' => $isDigital ? ($proposed['validity_months'] ?? null) : null,
+            'name' => $name,
+            'validity_months' => $validityMonths,
             'details' => $proposed['details'] ?? null,
-            'hidden_description' => $isDigital ? PlainTextHtml::from($proposed['hidden_description'] ?? null) : null,
+            'hidden_description' => $hiddenDescription,
+            'terms_preset_id' => $termsPreset?->id,
             'in_stock' => (bool) $item->payload['in_stock'],
         ], $input, $admin);
 

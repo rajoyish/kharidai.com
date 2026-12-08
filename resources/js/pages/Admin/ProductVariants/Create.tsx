@@ -39,6 +39,8 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatNpr } from '@/lib/currency';
+import { suggestTermsPreset } from '@/lib/terms-presets';
+import type { TermsPreset } from '@/lib/terms-presets';
 import { cn } from '@/lib/utils';
 
 type Product = {
@@ -56,6 +58,9 @@ type Props = {
     defaults: CalculatorDefaults;
     costBases: Option[];
     roundings: Option[];
+    termsPresets: TermsPreset[];
+    productHasMembersDetails: boolean;
+    productMembersDetails: string | null;
 };
 
 export default function CreateVariant({
@@ -64,8 +69,13 @@ export default function CreateVariant({
     defaults,
     costBases,
     roundings,
+    termsPresets,
+    productHasMembersDetails,
+    productMembersDetails,
 }: Props) {
     const [hasValidity, setHasValidity] = useState(false);
+    // Once the admin picks the terms themselves, rules stop choosing for them.
+    const [termsChosenByHand, setTermsChosenByHand] = useState(false);
     const [pricingMode, setPricingMode] = useState<PricingMode>('calculator');
 
     const { calculator, quote, supplier } = usePriceCalculator({
@@ -78,6 +88,7 @@ export default function CreateVariant({
         name: '',
         details: '',
         hidden_description: '',
+        terms_preset_id: null as number | null,
         price_npr: '',
         purchase_price_npr: '',
         show_pricing: product.type !== 'service',
@@ -96,6 +107,18 @@ export default function CreateVariant({
     const showAdvancePayment = supportsAdvancePayment(product.type);
     const theme = getProductTypeTheme(product.type);
 
+    const suggestedPreset = termsChosenByHand
+        ? null
+        : suggestTermsPreset(
+              termsPresets,
+              data.name,
+              data.validity_months === '' ? null : Number(data.validity_months),
+              productHasMembersDetails,
+          );
+    const termsPresetId = termsChosenByHand
+        ? data.terms_preset_id
+        : (suggestedPreset?.id ?? null);
+
     const isCalculated = pricingMode === 'calculator';
     const calculatorErrors = {
         ...calculator.errors,
@@ -104,8 +127,13 @@ export default function CreateVariant({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-        transform((variantData) =>
-            isCalculated
+        transform((formData) => {
+            const variantData = {
+                ...formData,
+                terms_preset_id: isDigital ? termsPresetId : null,
+            };
+
+            return isCalculated
                 ? {
                       ...variantData,
                       ...calculator.data,
@@ -113,8 +141,8 @@ export default function CreateVariant({
                       purchase_price_npr: '',
                       pricing_mode: pricingMode,
                   }
-                : { ...variantData, pricing_mode: pricingMode },
-        );
+                : { ...variantData, pricing_mode: pricingMode };
+        });
         post(storeVariant.url(product));
     };
 
@@ -188,7 +216,21 @@ export default function CreateVariant({
                                     onChange={(html) =>
                                         setData('hidden_description', html)
                                     }
-                                    error={errors.hidden_description}
+                                    presets={termsPresets}
+                                    productSlug={product.slug}
+                                    productMembersDetails={
+                                        productMembersDetails
+                                    }
+                                    presetId={termsPresetId}
+                                    onPresetChange={(presetId) => {
+                                        setTermsChosenByHand(true);
+                                        setData('terms_preset_id', presetId);
+                                    }}
+                                    suggested={suggestedPreset !== null}
+                                    error={
+                                        errors.hidden_description ??
+                                        errors.terms_preset_id
+                                    }
                                 />
                             )}
 

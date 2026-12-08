@@ -20,6 +20,7 @@ import {
     LightboxImageAnchor,
     shouldOpenLightboxFromClick,
 } from '@/components/lightbox-image-link';
+import { MembersTerms } from '@/components/members-terms';
 import { ProductDescription } from '@/components/product-description';
 import { SeoHead } from '@/components/seo-head';
 import { ServiceBriefForm } from '@/components/service-brief-form';
@@ -796,8 +797,8 @@ export default function Show({
                                         </p>
                                     </div>
                                 </div>
-                                <ProductDescription
-                                    description={membersDetails}
+                                <MembersTerms
+                                    terms={membersDetails}
                                     className="mb-0 px-5 py-5 [--prose-marker:var(--primary-text)] sm:px-6 prose-headings:mb-3 prose-headings:text-foreground prose-h2:text-xl prose-h3:text-lg [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>div>*:first-child]:mt-0 [&>div>*:last-child]:mb-0"
                                 />
                             </GlowCard>
@@ -840,8 +841,8 @@ export default function Show({
                             </DialogDescription>
                         </DialogHeader>
                         <div className="min-w-0 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
-                            <ProductDescription
-                                description={dialogMembersDetails}
+                            <MembersTerms
+                                terms={dialogMembersDetails}
                                 className="mb-0 break-words [--prose-marker:var(--primary-text)] prose-headings:text-foreground [&>div>*:first-child]:mt-0 [&>div>*:last-child]:mb-0"
                             />
                         </div>

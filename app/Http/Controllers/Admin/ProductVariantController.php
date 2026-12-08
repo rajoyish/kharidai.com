@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\TermsPreset;
 use App\Models\VariantPriceSnapshot;
 use App\Services\Procurement\PriceCalculator;
 use App\Services\Procurement\VariantPriceHistory;
@@ -84,6 +85,7 @@ class ProductVariantController extends Controller
                 'rounding' => $lastCalculation?->rounding->value ?? PriceRounding::NearestRupee->value,
             ],
             ...VariantPricingController::calculatorOptions(),
+            ...TermsPresetController::formOptions($product),
         ]);
     }
 
@@ -118,7 +120,8 @@ class ProductVariantController extends Controller
     {
         return Inertia::render('Admin/ProductVariants/Edit', [
             'product' => $product,
-            'variant' => $variant->makeVisible([...ProductVariant::PROCUREMENT_FIELDS, 'hidden_description']),
+            'variant' => $variant->makeVisible([...ProductVariant::PROCUREMENT_FIELDS, 'hidden_description', 'terms_preset_id']),
+            ...TermsPresetController::formOptions($product),
         ]);
     }
 
@@ -139,6 +142,10 @@ class ProductVariantController extends Controller
      * with no text is stored as null: the variant then shows the product's own
      * members-only details.
      *
+     * Picking a preset sends its id instead of text: the variant copies the
+     * preset's body when it saves (see ProductVariant), so the editor's own
+     * rendering of that body can never unlink it by differing by a tag.
+     *
      * @return array<string, mixed>
      */
     protected function validatedData(Request $request, Product $product, bool $requiresPrice = true): array
@@ -147,6 +154,7 @@ class ProductVariantController extends Controller
             'name' => 'required|string|max:255',
             'details' => 'nullable|string',
             'hidden_description' => 'nullable|string',
+            'terms_preset_id' => ['nullable', 'integer', Rule::exists(TermsPreset::class, 'id')],
             'price_npr' => [$requiresPrice ? 'required' : 'nullable', 'numeric', 'min:0'],
             'purchase_price_npr' => 'nullable|numeric|min:0',
             'show_pricing' => 'nullable|boolean',
@@ -170,15 +178,32 @@ class ProductVariantController extends Controller
             fn (string $size): bool => $size !== '',
         ));
 
+        $isDigital = $product->type === ProductType::Digital;
+        $validated['terms_preset_id'] = $isDigital ? ($validated['terms_preset_id'] ?? null) : null;
+
+        if ($validated['terms_preset_id'] !== null) {
+            unset($validated['hidden_description']);
+
+            return $validated;
+        }
+
         $hiddenDescription = $validated['hidden_description'] ?? null;
-        $hasMembersText = $hiddenDescription !== null
-            // Decoded `&nbsp;` is a non-breaking space, which trim() keeps.
-            && preg_replace('/[\s\x{00A0}]+/u', '', html_entity_decode(strip_tags($hiddenDescription, '<img>'))) !== '';
-        $validated['hidden_description'] = $product->type === ProductType::Digital && $hasMembersText
+        $validated['hidden_description'] = $isDigital && self::hasEditorText($hiddenDescription)
             ? $hiddenDescription
             : null;
 
         return $validated;
+    }
+
+    /**
+     * Whether rich-editor HTML holds anything a reader would see. An emptied
+     * editor still submits markup such as `<p></p>`.
+     */
+    public static function hasEditorText(?string $html): bool
+    {
+        // Decoded `&nbsp;` is a non-breaking space, which trim() keeps.
+        return $html !== null
+            && preg_replace('/[\s\x{00A0}]+/u', '', html_entity_decode(strip_tags($html, '<img>'))) !== '';
     }
 
     /**

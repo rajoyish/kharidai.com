@@ -26,6 +26,7 @@ use App\Http\Controllers\Admin\SupplierAutomationController;
 use App\Http\Controllers\Admin\SupplierCatalogExportController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SupplierOfferController;
+use App\Http\Controllers\Admin\TermsPresetController;
 use App\Http\Controllers\Admin\TitheController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VariantPricingController;
@@ -175,6 +176,10 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::post('products/{product}/merge', ProductMergeController::class)->name('products.merge');
     Route::post('products/{product}/variants/quote', [VariantPricingController::class, 'quoteNew'])->name('products.variants.quote');
     Route::resource('products.variants', ProductVariantController::class)->except(['show']);
+
+    // Reusable members-only terms, linked to many variants at once.
+    Route::resource('terms-presets', TermsPresetController::class)->only(['index', 'store', 'update', 'destroy']);
+    Route::post('terms-presets/{terms_preset}/assign', [TermsPresetController::class, 'assign'])->name('terms-presets.assign');
 
     // Price calculator and price history for one variant.
     Route::scopeBindings()->group(function () {

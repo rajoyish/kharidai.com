@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string|null $details
  * @property string|null $hidden_description
+ * @property int|null $terms_preset_id The preset whose body `hidden_description` copies; null for terms written by hand.
  * @property float $price_npr
  * @property bool $in_stock
  * @property Carbon|null $auto_out_of_stock_at When a verified supplier's scan took the variant off sale; null when an admin set the stock.
@@ -39,8 +40,9 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property Product $product
  * @property Supplier|null $supplier
+ * @property TermsPreset|null $termsPreset
  */
-#[Fillable(['product_id', 'name', 'details', 'hidden_description', 'price_npr', 'in_stock', 'purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'show_pricing', 'validity_months', 'colors', 'sizes', 'weight_kg', 'ships_individually', 'advance_payment_percent'])]
+#[Fillable(['product_id', 'name', 'details', 'hidden_description', 'terms_preset_id', 'price_npr', 'in_stock', 'purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'show_pricing', 'validity_months', 'colors', 'sizes', 'weight_kg', 'ships_individually', 'advance_payment_percent'])]
 class ProductVariant extends Model
 {
     /** @use HasFactory<ProductVariantFactory> */
@@ -67,11 +69,12 @@ class ProductVariant extends Model
      *
      * The members-only description is hidden for a different reason: it is
      * for signed-in customers only, and the product page reveals it for them
-     * with `makeVisible()`, as it does the product's own.
+     * with `makeVisible()`, as it does the product's own. Its preset link is
+     * admin bookkeeping and stays hidden alongside it.
      *
      * @var list<string>
      */
-    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id', 'hidden_description', 'auto_out_of_stock_at'];
+    protected $hidden = ['purchase_price_npr', 'supplier_id', 'supplier_cost_credits', 'pinned_supplier_offer_id', 'hidden_description', 'terms_preset_id', 'auto_out_of_stock_at'];
 
     /**
      * Every procurement field an admin screen opts back in to.
@@ -92,6 +95,8 @@ class ProductVariant extends Model
             if ($variant->isDirty('in_stock') && ! $variant->isDirty('auto_out_of_stock_at')) {
                 $variant->auto_out_of_stock_at = null;
             }
+
+            $variant->keepTermsInStepWithPreset();
         });
 
         static::saved(function (ProductVariant $variant): void {
@@ -138,6 +143,31 @@ class ProductVariant extends Model
     }
 
     /**
+     * Linking a preset copies its body in. Changing the text of a linked
+     * variant any other way (the admin form, the Telegram bot, a merge) makes
+     * it the variant's own: the link is dropped so a later preset edit cannot
+     * overwrite it.
+     */
+    private function keepTermsInStepWithPreset(): void
+    {
+        if ($this->terms_preset_id === null || ! $this->isDirty(['terms_preset_id', 'hidden_description'])) {
+            return;
+        }
+
+        $preset = $this->termsPreset()->first();
+
+        if ($this->isDirty('terms_preset_id')) {
+            $this->hidden_description = $preset?->body;
+
+            return;
+        }
+
+        if ($this->isDirty('hidden_description') && $this->hidden_description !== $preset?->body) {
+            $this->terms_preset_id = null;
+        }
+    }
+
+    /**
      * Whether this variant can be bought now: it is in stock, its product is
      * listed, and it has a price the shopper can see. Callers must load
      * `product` with its `type`, and the variant's `show_pricing`.
@@ -178,6 +208,16 @@ class ProductVariant extends Model
     public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class);
+    }
+
+    /**
+     * The reusable terms this variant's members-only details come from.
+     *
+     * @return BelongsTo<TermsPreset, $this>
+     */
+    public function termsPreset(): BelongsTo
+    {
+        return $this->belongsTo(TermsPreset::class);
     }
 
     /**
