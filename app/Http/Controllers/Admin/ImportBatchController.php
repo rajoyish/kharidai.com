@@ -245,7 +245,7 @@ class ImportBatchController extends Controller
                 'quote' => $this->quoteFor($import->supplier, $item),
             ])->values(),
             'variantOptions' => $variantLabels->map(fn (string $label, int $id): array => ['id' => $id, 'label' => $label])->values(),
-            'productOptions' => Product::query()->orderBy('title')->get(['id', 'title'])->map(fn (Product $product): array => ['id' => $product->id, 'label' => $product->title]),
+            'productOptions' => Product::query()->orderBy('title')->get(['id', 'title', 'type'])->map(fn (Product $product): array => ['id' => $product->id, 'label' => $product->title, 'type' => $product->type->value]),
             'decisions' => array_map(fn (ImportItemDecision $decision): array => ['value' => $decision->value, 'label' => $decision->label()], ImportItemDecision::cases()),
         ]);
     }

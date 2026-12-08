@@ -16,6 +16,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
+    Combobox,
+    ComboboxContent,
+    ComboboxEmpty,
+    ComboboxInput,
+    ComboboxItem,
+    ComboboxList,
+} from '@/components/ui/combobox';
+import {
     Dialog,
     DialogContent,
     DialogDescription,
@@ -38,6 +46,8 @@ import { cn } from '@/lib/utils';
 import { formatCredits } from '@/lib/wallet-credits';
 
 type Option = { id: number; label: string };
+
+type ProductOption = Option & { type: string };
 
 type ItemPayload = {
     name: string;
@@ -102,7 +112,7 @@ type Props = {
     };
     items: Item[];
     variantOptions: Option[];
-    productOptions: Option[];
+    productOptions: ProductOption[];
     decisions: { value: string; label: string }[];
 };
 
@@ -414,6 +424,67 @@ function LengthHint({
     );
 }
 
+/**
+ * A searchable list of the products a new variant can join. Only products of
+ * the type the items propose are offered, so a supplier's digital items are
+ * not added to a physical product or a service by mistake. Items of mixed
+ * types offer every product.
+ */
+function ProductPicker({
+    options,
+    types,
+    value,
+    onChange,
+    className,
+    label,
+}: {
+    options: ProductOption[];
+    types: string[];
+    value: string;
+    onChange: (id: string) => void;
+    className?: string;
+    label: string;
+}) {
+    const itemTypes = new Set(types);
+    const matching =
+        itemTypes.size === 1
+            ? options.filter((option) => itemTypes.has(option.type))
+            : options;
+    const selected =
+        options.find((option) => String(option.id) === value) ?? null;
+
+    return (
+        <Combobox
+            items={matching}
+            value={selected}
+            onValueChange={(option: ProductOption | null) =>
+                onChange(option ? String(option.id) : '')
+            }
+            itemToStringLabel={(option: ProductOption) => option.label}
+            isItemEqualToValue={(a: ProductOption, b: ProductOption) =>
+                a.id === b.id
+            }
+        >
+            <ComboboxInput
+                className={className}
+                placeholder="Search products..."
+                aria-label={label}
+                showClear={selected !== null}
+            />
+            <ComboboxContent>
+                <ComboboxEmpty>No products found.</ComboboxEmpty>
+                <ComboboxList>
+                    {(option: ProductOption) => (
+                        <ComboboxItem key={option.id} value={option}>
+                            {option.label}
+                        </ComboboxItem>
+                    )}
+                </ComboboxList>
+            </ComboboxContent>
+        </Combobox>
+    );
+}
+
 function DecisionForm({
     batchId,
     item,
@@ -426,7 +497,7 @@ function DecisionForm({
     batchId: number;
     item: Item;
     variantOptions: Option[];
-    productOptions: Option[];
+    productOptions: ProductOption[];
     decisions: Props['decisions'];
     onApply: () => void;
     applying: boolean;
@@ -527,29 +598,14 @@ function DecisionForm({
             )}
 
             {form.data.decision === 'new_variant' && (
-                <Select
+                <ProductPicker
+                    options={productOptions}
+                    types={[item.payload.product?.type ?? 'digital']}
                     value={form.data.target_product_id}
-                    onValueChange={(value) =>
-                        form.setData('target_product_id', String(value))
-                    }
-                >
-                    <SelectTrigger
-                        className="w-full"
-                        aria-label="Product to add the variant to"
-                    >
-                        <SelectValue placeholder="Choose a product" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {productOptions.map((option) => (
-                            <SelectItem
-                                key={option.id}
-                                value={String(option.id)}
-                            >
-                                {option.label}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                    onChange={(id) => form.setData('target_product_id', id)}
+                    className="w-full"
+                    label="Product to add the variant to"
+                />
             )}
 
             {item.is_sold_out && (
@@ -634,7 +690,7 @@ function BulkActions({
     batchId: number;
     selectedItems: Item[];
     waitingItems: Item[];
-    productOptions: Option[];
+    productOptions: ProductOption[];
     decisions: Props['decisions'];
     onSelect: (ids: number[]) => void;
     onApply: (ids: number[]) => void;
@@ -766,29 +822,16 @@ function BulkActions({
                 </Select>
 
                 {chosenDecision === 'new_variant' && (
-                    <Select
+                    <ProductPicker
+                        options={productOptions}
+                        types={selectedItems.map(
+                            (item) => item.payload.product?.type ?? 'digital',
+                        )}
                         value={form.data.target_product_id}
-                        onValueChange={(value) =>
-                            form.setData('target_product_id', String(value))
-                        }
-                    >
-                        <SelectTrigger
-                            className="w-full md:w-64"
-                            aria-label="Product to add the selected variants to"
-                        >
-                            <SelectValue placeholder="Choose a product" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {productOptions.map((option) => (
-                                <SelectItem
-                                    key={option.id}
-                                    value={String(option.id)}
-                                >
-                                    {option.label}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                        onChange={(id) => form.setData('target_product_id', id)}
+                        className="w-full md:w-64"
+                        label="Product to add the selected variants to"
+                    />
                 )}
 
                 {(chosenDecision === 'new_variant' ||
