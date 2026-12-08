@@ -60,7 +60,7 @@ it('keeps a stored secret when its field is left blank and removes it when clear
         ->and($supplier->credentials)->toBeNull();
 });
 
-it('sends only whether each secret is set to the supplier page', function () {
+it('sends only whether the bot username and login details are set to the supplier page', function () {
     $admin = User::factory()->create(['is_admin' => true]);
     $supplier = Supplier::factory()->create(['telegram_bot_username' => '@secret_bot', 'credentials' => 'top-secret']);
 
@@ -70,9 +70,50 @@ it('sends only whether each secret is set to the supplier page', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->where('automation.has_telegram_bot_username', true)
             ->where('automation.has_credentials', true)
-            ->where('automation.has_scan_recipe', false))
+            ->where('automation.has_scan_recipe', false)
+            ->where('automation.scan_recipe', null))
         ->assertDontSee('secret_bot')
         ->assertDontSee('top-secret');
+});
+
+it('sends the saved scan recipe to the supplier page for editing', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $recipe = ['steps' => [['send' => '/start']], 'extract' => ['pattern' => '^(?<name>.+) - (?<price>[0-9.]+)$']];
+    $supplier = Supplier::factory()->create(['scan_recipe' => $recipe]);
+
+    $response = $this->actingAs($admin)->get(route('admin.suppliers.show', $supplier));
+
+    $response->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('automation.has_scan_recipe', true)
+            ->where('automation.scan_recipe', fn (string $json): bool => json_decode($json, true) === $recipe));
+});
+
+it('gives the bot username to the copy button only when asked for', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create(['telegram_bot_username' => '@secret_bot']);
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.suppliers.automation.bot-username', $supplier))
+        ->assertOk()
+        ->assertExactJson(['telegram_bot_username' => '@secret_bot']);
+});
+
+it('answers not found for the bot username when none is set', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.suppliers.automation.bot-username', $supplier))
+        ->assertNotFound();
+});
+
+it('keeps the bot username from non-admins', function () {
+    $supplier = Supplier::factory()->create(['telegram_bot_username' => '@secret_bot']);
+
+    $this->actingAs(User::factory()->create(['is_admin' => false]))
+        ->getJson(route('admin.suppliers.automation.bot-username', $supplier))
+        ->assertForbidden();
 });
 
 it('never serializes supplier secrets', function () {

@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Supplier;
 use App\Services\Telegram\Scanner\RecipeParser;
 use App\Services\Telegram\Scanner\ScanSupplier;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -18,8 +19,10 @@ use Illuminate\Validation\ValidationException;
  * A supplier's private bot details and the pricing rule its imported variants
  * are quoted with.
  *
- * The bot details are write-only. A page only learns whether each is set; a
- * blank field keeps the stored value, and a ticked "clear" box removes it.
+ * The bot username and login details are write-only in the form: a page only
+ * learns whether each is set, a blank field keeps the stored value, and a
+ * ticked "clear" box removes it. The bot username can still be copied, fetched
+ * only when asked for so it never sits in the page props or browser history.
  */
 class SupplierAutomationController extends Controller
 {
@@ -27,6 +30,10 @@ class SupplierAutomationController extends Controller
 
     /**
      * What the supplier page shows about the bot details and pricing rule.
+     *
+     * The bot username and login details are sent only as whether each is
+     * set. The scan recipe is sent whole, so a pattern can be fixed in place
+     * instead of pasting the recipe again from somewhere else.
      *
      * @return array<string, mixed>
      */
@@ -36,6 +43,9 @@ class SupplierAutomationController extends Controller
             'has_telegram_bot_username' => $supplier->telegram_bot_username !== null,
             'has_credentials' => $supplier->credentials !== null,
             'has_scan_recipe' => $supplier->scan_recipe !== null,
+            'scan_recipe' => $supplier->scan_recipe === null
+                ? null
+                : json_encode($supplier->scan_recipe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'scan_enabled' => $supplier->scan_enabled,
             'default_cost_basis' => $supplier->default_cost_basis->value,
             'default_profit_mode' => $supplier->default_profit_mode,
@@ -54,6 +64,16 @@ class SupplierAutomationController extends Controller
                 'blocked_reason' => app(ScanSupplier::class)->blockedReason(),
             ],
         ];
+    }
+
+    /**
+     * The supplier's bot username, for the copy button on the supplier page.
+     */
+    public function botUsername(Supplier $supplier): JsonResponse
+    {
+        abort_if($supplier->telegram_bot_username === null, 404);
+
+        return response()->json(['telegram_bot_username' => $supplier->telegram_bot_username]);
     }
 
     /**

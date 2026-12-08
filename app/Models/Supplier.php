@@ -56,9 +56,9 @@ class Supplier extends Model
     use HasFactory;
 
     /**
-     * Private details of the supplier's bot. Encrypted at rest, never
-     * serialized, and never sent to a page: admin screens only learn whether
-     * each one is set.
+     * Private details of the supplier's bot. Encrypted at rest and never
+     * serialized. Admin screens only learn whether each one is set, except
+     * the scan recipe, which the supplier page shows for editing.
      *
      * @var list<string>
      */

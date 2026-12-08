@@ -371,41 +371,79 @@ async function collect(request: Request): Promise<void> {
     ) {
         record(page);
 
-        if (recipe.items) {
-            await openItems(page);
-        }
+        const latest = recipe.items ? await openItems(page) : page;
 
-        page = recipe.pages ? await click(page, recipe.pages.next) : null;
+        page = recipe.pages ? await click(latest, recipe.pages.next) : null;
     }
 
-    async function openItems(listing: Api.Message): Promise<void> {
+    /**
+     * Open each matching button of a listing and record the reply.
+     *
+     * Some bots delete the message a button belongs to and send a new one, so
+     * after the first click the original listing is gone and its buttons are
+     * refused. With `back`, each next button is therefore looked up, by its
+     * callback data, on the listing `back` brought up. Returns that latest
+     * listing, so the caller turns the page from it.
+     */
+    async function openItems(listing: Api.Message): Promise<Api.Message> {
         const items = recipe.items!;
         await listing.getButtons();
         const regex = pattern(items.button);
-        const buttons = (listing.buttons ?? [])
+        const targets = (listing.buttons ?? [])
             .flat()
-            .filter((button) => regex.test(button.text));
+            .filter((button) => regex.test(button.text))
+            .slice(0, items.max ?? 100)
+            .map((button) => ({
+                text: button.text,
+                data: button.data
+                    ? Buffer.from(button.data).toString('base64')
+                    : null,
+            }));
 
-        for (const button of buttons.slice(0, items.max ?? 100)) {
+        let current = listing;
+
+        for (const target of targets) {
             if (truncated) {
-                return;
+                break;
+            }
+
+            await current.getButtons();
+            const button = (current.buttons ?? [])
+                .flat()
+                .find((candidate) =>
+                    target.data !== null
+                        ? candidate.data !== undefined &&
+                          Buffer.from(candidate.data).toString('base64') ===
+                              target.data
+                        : candidate.text === target.text,
+                );
+
+            if (!button) {
+                throw new RecipeError(
+                    'An item button vanished from the listing after going back.',
+                );
             }
 
             await pause();
             const before = await latestId();
             await button.click({});
-            const itemMessage = await waitForReply(before, listing);
-            record(itemMessage, {
-                text: button.text,
-                data: button.data
-                    ? Buffer.from(button.data).toString('base64')
-                    : null,
-            });
+            const itemMessage = await waitForReply(before, current);
+            record(itemMessage, target);
 
             if (items.back) {
-                await click(itemMessage, items.back);
+                const back = await click(itemMessage, items.back);
+
+                if (!back) {
+                    throw new RecipeError(
+                        'No button matches "back" in an item message.',
+                    );
+                }
+
+                current = back;
             }
         }
+
+        return current;
     }
 
     saveSession(client);

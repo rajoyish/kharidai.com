@@ -194,10 +194,9 @@ class ScanSupplier
     }
 
     /**
-     * The bot username and the scan recipe are stored encrypted and never shown
-     * again, but Telegram's errors and the scanner's own can quote them. The
-     * error is saved in plain text, sent to the admin bot and shown on the
-     * supplier page, so every such value is masked first.
+     * The bot username and the scan recipe are stored encrypted, but Telegram's
+     * errors and the scanner's own can quote them. The error is saved in plain
+     * text and sent to the admin bot, so every such value is masked first.
      */
     private function withoutSupplierSecrets(Supplier $supplier, string $message): string
     {
