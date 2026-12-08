@@ -50,7 +50,7 @@ class ProductController extends Controller
         $search = $request->string('search')->trim()->value();
 
         $products = Product::query()
-            ->with('categories:id,name')
+            ->with(['categories:id,name', 'variants:id,product_id,name,in_stock'])
             ->when($type, fn ($query) => $query->where('type', $type))
             ->when($search, fn ($query) => $query->where('title', 'like', "%{$search}%"))
             ->latest()
@@ -60,6 +60,11 @@ class ProductController extends Controller
             'products' => $products,
             'productTypes' => $this->productTypeOptions(),
             'filters' => ['type' => $type?->value, 'search' => $search],
+            'mergeTargets' => Inertia::optional(fn () => Product::query()
+                ->where('type', '!=', ProductType::Service)
+                ->orderBy('title')
+                ->get(['id', 'title', 'type'])
+                ->map(fn (Product $product): array => ['id' => $product->id, 'label' => $product->title, 'type' => $product->type->value])),
         ]);
     }
 

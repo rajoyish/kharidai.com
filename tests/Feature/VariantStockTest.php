@@ -35,18 +35,16 @@ it('relists a product when one of its variants is restocked', function () {
     $this->get(route('products.show', $product))->assertOk();
 });
 
-it('keeps a product listed while any variant is in stock and marks the others', function () {
+it('keeps a product listed while any variant is in stock and hides the others', function () {
     $product = Product::factory()->physical()->create();
     $inStock = ProductVariant::factory()->for($product)->create();
-    $soldOut = ProductVariant::factory()->for($product)->outOfStock()->create();
+    ProductVariant::factory()->for($product)->outOfStock()->create();
 
     $response = $this->get(route('products.show', $product));
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('product.variants', fn ($variants) => collect($variants)->pluck('in_stock', 'id')->all() === [
-            $inStock->id => true,
-            $soldOut->id => false,
-        ]));
+        ->has('product.variants', 1)
+        ->where('product.variants.0.id', $inStock->id));
 });
 
 it('counts a product with no variants left as stocked', function () {
