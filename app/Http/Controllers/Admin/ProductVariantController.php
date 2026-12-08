@@ -181,6 +181,24 @@ class ProductVariantController extends Controller
         return $validated;
     }
 
+    /**
+     * Mark a variant in or out of stock. An out-of-stock variant disappears
+     * from the storefront, and the product is unlisted once every variant is.
+     */
+    public function toggleStock(Product $product, ProductVariant $variant): RedirectResponse
+    {
+        $variant->update(['in_stock' => ! $variant->in_stock]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $variant->in_stock
+                ? "\"{$variant->name}\" is back in stock on the storefront."
+                : "\"{$variant->name}\" is out of stock and hidden from the storefront.",
+        ]);
+
+        return to_route('admin.products.variants.index', $product);
+    }
+
     public function destroy(Product $product, ProductVariant $variant): RedirectResponse
     {
         try {

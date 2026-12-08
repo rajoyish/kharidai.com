@@ -3,6 +3,7 @@ import {
     BookOpen,
     EllipsisVertical,
     ExternalLink,
+    Merge,
     PackageCheck,
     PackageX,
     Trash2,
@@ -20,6 +21,8 @@ import { index as productGuides } from '@/actions/App/Http/Controllers/Admin/Pro
 import { index as productVariants } from '@/actions/App/Http/Controllers/Admin/ProductVariantController';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { ImagePlaceholder } from '@/components/image-placeholder';
+import { MergeProductDialog } from '@/components/merge-product-dialog';
+import type { MergeTarget } from '@/components/merge-product-dialog';
 import { PagePanel } from '@/components/page-panel';
 import { SearchFilter } from '@/components/search-filter';
 import { SeoHead } from '@/components/seo-head';
@@ -61,6 +64,7 @@ type Product = {
         id: number;
         name: string;
     }[];
+    variants?: { id: number; name: string; in_stock: boolean }[];
 };
 
 type ProductTypeOption = {
@@ -76,10 +80,13 @@ export default function ProductsIndex({
     products,
     productTypes,
     filters,
+    mergeTargets,
 }: {
     products: Product[];
     productTypes: ProductTypeOption[];
     filters: { type: string | null; search?: string };
+    /** Loaded on demand when the merge dialog first opens. */
+    mergeTargets?: MergeTarget[];
 }) {
     const [deletingProductId, setDeletingProductId] = useState<number | null>(
         null,
@@ -108,6 +115,9 @@ export default function ProductsIndex({
             },
         );
     };
+
+    /** The duplicate product whose variants are being merged elsewhere. */
+    const [productToMerge, setProductToMerge] = useState<Product | null>(null);
 
     const [togglingVisibilityProductId, setTogglingVisibilityProductId] =
         useState<number | null>(null);
@@ -363,6 +373,20 @@ export default function ProductsIndex({
                                                     </DropdownMenuItem>
                                                 </>
                                             )}
+                                            {product.type !== 'service' &&
+                                                (product.variants?.length ??
+                                                    0) > 0 && (
+                                                    <DropdownMenuItem
+                                                        onSelect={() =>
+                                                            setProductToMerge(
+                                                                product,
+                                                            )
+                                                        }
+                                                    >
+                                                        <Merge />
+                                                        Merge into product
+                                                    </DropdownMenuItem>
+                                                )}
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                                 variant="destructive"
@@ -393,6 +417,15 @@ export default function ProductsIndex({
                     </TableBody>
                 </Table>
             </PagePanel>
+
+            {productToMerge && (
+                <MergeProductDialog
+                    key={productToMerge.id}
+                    product={productToMerge}
+                    targets={mergeTargets}
+                    onClose={() => setProductToMerge(null)}
+                />
+            )}
 
             {productToDelete && (
                 <ConfirmDialog

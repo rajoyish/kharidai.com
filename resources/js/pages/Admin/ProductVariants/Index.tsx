@@ -1,10 +1,12 @@
-import { Form, Link } from '@inertiajs/react';
+import { Form, Link, router } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { index as productsIndex } from '@/actions/App/Http/Controllers/Admin/ProductController';
 import {
     create as createVariant,
     destroy as destroyVariant,
     edit as editVariant,
+    toggleStock as toggleVariantStock,
 } from '@/actions/App/Http/Controllers/Admin/ProductVariantController';
 import { show as variantPricing } from '@/actions/App/Http/Controllers/Admin/VariantPricingController';
 import { PagePanel } from '@/components/page-panel';
@@ -20,6 +22,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
     Table,
     TableBody,
@@ -43,6 +46,8 @@ type Variant = {
     price_npr: number;
     purchase_price_npr: number | null;
     validity_months: number | null;
+    /** An out-of-stock variant is hidden from the storefront. */
+    in_stock: boolean;
     supplier_cost_credits: string | null;
     supplier_name: string | null;
     /** What the supplier cost lands at today, from the variant's wallet. */
@@ -80,6 +85,23 @@ export default function VariantsIndex({
         null,
     );
 
+    const [togglingStockVariantId, setTogglingStockVariantId] = useState<
+        number | null
+    >(null);
+
+    const handleToggleStock = (variant: Variant) => {
+        setTogglingStockVariantId(variant.id);
+
+        router.patch(
+            toggleVariantStock.url({ product, variant }),
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setTogglingStockVariantId(null),
+            },
+        );
+    };
+
     return (
         <>
             <SeoHead title={`Variants - ${product.title}`} />
@@ -89,11 +111,24 @@ export default function VariantsIndex({
                 title={product.title}
                 variant="transparent"
                 actions={
-                    <Button asChild>
-                        <Link href={createVariant.url(product)}>
-                            Add Variant
-                        </Link>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Button variant="outline" asChild>
+                            {/* Opens the products list searched to this product. */}
+                            <Link
+                                href={productsIndex.url({
+                                    query: { search: product.title },
+                                })}
+                            >
+                                <ArrowLeft />
+                                Back to product
+                            </Link>
+                        </Button>
+                        <Button asChild>
+                            <Link href={createVariant.url(product)}>
+                                Add Variant
+                            </Link>
+                        </Button>
+                    </div>
                 }
             >
                 <Table>
@@ -105,6 +140,7 @@ export default function VariantsIndex({
                             <TableHead>Profit</TableHead>
                             <TableHead>Supplier Price</TableHead>
                             <TableHead>Validity</TableHead>
+                            <TableHead>In Stock</TableHead>
                             <TableHead className="text-right">
                                 Actions
                             </TableHead>
@@ -114,7 +150,22 @@ export default function VariantsIndex({
                         {variants.map((variant) => (
                             <TableRow key={variant.id}>
                                 <TableCell className="font-medium">
-                                    {variant.name}
+                                    <span
+                                        className={
+                                            variant.in_stock
+                                                ? undefined
+                                                : 'text-muted-foreground'
+                                        }
+                                    >
+                                        {variant.name}
+                                    </span>
+                                    {!variant.in_stock && (
+                                        <div>
+                                            <span className="inline-flex rounded-full bg-danger-surface px-2 py-0.5 text-[10px] font-bold tracking-wider whitespace-nowrap text-danger uppercase">
+                                                Out of stock
+                                            </span>
+                                        </div>
+                                    )}
                                 </TableCell>
                                 <TableCell className="tabular-nums">
                                     {formatNpr(variant.price_npr)}
@@ -169,6 +220,19 @@ export default function VariantsIndex({
                                         ? 'One-time / Lifetime'
                                         : `${variant.validity_months} ${variant.validity_months === 1 ? 'month' : 'months'}`}
                                 </TableCell>
+                                <TableCell>
+                                    <Switch
+                                        checked={variant.in_stock}
+                                        onCheckedChange={() =>
+                                            handleToggleStock(variant)
+                                        }
+                                        disabled={
+                                            togglingStockVariantId ===
+                                            variant.id
+                                        }
+                                        aria-label={`Mark ${variant.name} ${variant.in_stock ? 'out of stock' : 'in stock'}`}
+                                    />
+                                </TableCell>
                                 <TableCell className="flex justify-end gap-2">
                                     <Button variant="outline" size="sm" asChild>
                                         <Link
@@ -206,7 +270,7 @@ export default function VariantsIndex({
                         {variants.length === 0 && (
                             <TableRow>
                                 <TableCell
-                                    colSpan={7}
+                                    colSpan={8}
                                     className="h-24 text-center text-muted-foreground"
                                 >
                                     No variants found.

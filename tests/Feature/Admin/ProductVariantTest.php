@@ -206,3 +206,29 @@ it('converts stored validity days to the nearest whole month', function () {
     expect(ProductVariant::whereKey($variantIds)->orderBy('id')->pluck('validity_months')->all())
         ->toBe([1, 6, 12, 24, 1, null]);
 });
+
+it('switches a variant out of stock and back from the variants list', function () {
+    $product = Product::factory()->create();
+    $variant = ProductVariant::factory()->for($product)->create();
+    ProductVariant::factory()->for($product)->create();
+
+    $this->actingAs($this->admin)
+        ->patch(route('admin.products.variants.toggle-stock', [$product, $variant]))
+        ->assertRedirect(route('admin.products.variants.index', $product));
+
+    expect($variant->fresh()->in_stock)->toBeFalse();
+
+    $this->patch(route('admin.products.variants.toggle-stock', [$product, $variant]));
+
+    expect($variant->fresh()->in_stock)->toBeTrue();
+});
+
+it('does not toggle a variant through another product', function () {
+    $variant = ProductVariant::factory()->create();
+
+    $this->actingAs($this->admin)
+        ->patch(route('admin.products.variants.toggle-stock', [Product::factory()->create(), $variant]))
+        ->assertNotFound();
+
+    expect($variant->fresh()->in_stock)->toBeTrue();
+});

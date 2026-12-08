@@ -81,6 +81,7 @@ export default function CreateVariant({
         price_npr: '',
         purchase_price_npr: '',
         show_pricing: product.type !== 'service',
+        in_stock: true,
         validity_months: '',
         colors: [] as string[],
         sizes: [] as string[],
@@ -318,6 +319,29 @@ export default function CreateVariant({
                                                 </div>
                                             )}
                                         </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="grid gap-2">
+                                <div className="flex items-center space-x-2">
+                                    <Switch
+                                        id="in_stock"
+                                        checked={data.in_stock}
+                                        onCheckedChange={(checked) =>
+                                            setData('in_stock', checked)
+                                        }
+                                    />
+                                    <Label htmlFor="in_stock">In stock</Label>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    An out-of-stock variant is hidden from the
+                                    storefront. The product is unlisted once
+                                    every variant is out.
+                                </p>
+                                {errors.in_stock && (
+                                    <div className="text-sm text-destructive">
+                                        {errors.in_stock}
                                     </div>
                                 )}
                             </div>

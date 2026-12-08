@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -221,7 +222,9 @@ class StorefrontController extends Controller
 
         $relations = ['galleries', 'categories'];
         if ($canViewVariants) {
-            $relations[] = 'variants';
+            // A sold-out variant is not offered at all: it reappears once the
+            // admin marks it back in stock.
+            $relations['variants'] = fn (HasMany $query): HasMany => $query->where('in_stock', true);
         }
         if ($product->type === ProductType::Physical) {
             $relations[] = 'physicalDetail';

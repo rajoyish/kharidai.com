@@ -232,9 +232,9 @@ export default function EditVariant({
                                     <Label htmlFor="in_stock">In stock</Label>
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    An out-of-stock variant stays on the product
-                                    page but cannot be bought. The product is
-                                    unlisted once every variant is out.
+                                    An out-of-stock variant is hidden from the
+                                    storefront. The product is unlisted once
+                                    every variant is out.
                                 </p>
                                 {errors.in_stock && (
                                     <div className="text-sm text-destructive">

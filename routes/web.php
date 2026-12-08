@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\PaymentMethodController;
 use App\Http\Controllers\Admin\PostController as AdminPostController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProductGuideController;
+use App\Http\Controllers\Admin\ProductMergeController;
 use App\Http\Controllers\Admin\ProductVariantController;
 use App\Http\Controllers\Admin\ServiceEngagementController;
 use App\Http\Controllers\Admin\ShippingController;
@@ -167,6 +168,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::resource('products', ProductController::class)->except(['show']);
     Route::patch('products/{product}/toggle-stock', [ProductController::class, 'toggleStock'])->name('products.toggle-stock');
     Route::patch('products/{product}/toggle-visibility', [ProductController::class, 'toggleVisibility'])->name('products.toggle-visibility');
+    Route::post('products/{product}/merge', ProductMergeController::class)->name('products.merge');
     Route::post('products/{product}/variants/quote', [VariantPricingController::class, 'quoteNew'])->name('products.variants.quote');
     Route::resource('products.variants', ProductVariantController::class)->except(['show']);
 
@@ -175,6 +177,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
         Route::get('products/{product}/variants/{variant}/pricing', [VariantPricingController::class, 'show'])->name('products.variants.pricing.show');
         Route::post('products/{product}/variants/{variant}/pricing/quote', [VariantPricingController::class, 'quote'])->name('products.variants.pricing.quote');
         Route::post('products/{product}/variants/{variant}/pricing', [VariantPricingController::class, 'apply'])->name('products.variants.pricing.apply');
+        Route::patch('products/{product}/variants/{variant}/toggle-stock', [ProductVariantController::class, 'toggleStock'])->name('products.variants.toggle-stock');
         Route::patch('products/{product}/variants/{variant}/supplier', [VariantPricingController::class, 'assignSupplier'])->name('products.variants.supplier.update');
 
         // Each supplier's offer for the variant; the cheapest in stock is bought from unless one is pinned.
