@@ -64,9 +64,9 @@ it('lists the archives of both kinds newest first, with health and recent runs',
             ->where('backups.1.type', 'full')
             ->where('backups.1.size_bytes', 2048)
             ->has('health', 2)
-            ->where('runs.0.status', 'failed')
-            ->where('runs.0.error', 'mysqldump: command not found')
-            ->where('runs.0.requester_name', $admin->name));
+            ->where('runs.data.0.status', 'failed')
+            ->where('runs.data.0.error', 'mysqldump: command not found')
+            ->where('runs.data.0.requester_name', $admin->name));
 });
 
 it('queues a backup for the background process', function () {
@@ -101,6 +101,23 @@ it('lets a new backup be queued once a running one has gone stale', function () 
         ->and(BackupRun::query()->where('status', BackupRunStatus::Pending)->count())->toBe(1);
 });
 
+it('fails a running backup whose process has died as soon as the page loads', function () {
+    $running = ['status' => BackupRunStatus::Running, 'started_at' => now()->subMinutes(5), 'process_host' => gethostname()];
+    $dead = BackupRun::factory()->create([...$running, 'process_id' => 2147483646]);
+    $alive = BackupRun::factory()->create([...$running, 'process_id' => getmypid()]);
+    $elsewhere = BackupRun::factory()->create([...$running, 'process_id' => 2147483646, 'process_host' => 'another-machine']);
+
+    $this->actingAs(backupAdmin())->get(route('admin.backups.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('activeRun.id', $elsewhere->id));
+
+    expect($dead->fresh())
+        ->status->toBe(BackupRunStatus::Failed)
+        ->error->toBe('The backup stopped before it finished, most likely killed by the host. Try again.')
+        ->and($alive->fresh()->status)->toBe(BackupRunStatus::Running)
+        // Another machine's processes cannot be seen from here: it waits for the stale cutoff.
+        ->and($elsewhere->fresh()->status)->toBe(BackupRunStatus::Running);
+})->skip(! function_exists('posix_kill'), 'Needs the posix extension.');
+
 it('shows how far a running backup has got and when a queued one starts', function () {
     $this->travelTo(Carbon::parse('2026-12-08 10:00:20'));
     BackupRun::factory()->create([
@@ -114,15 +131,36 @@ it('shows how far a running backup has got and when a queued one starts', functi
 
     $this->actingAs(backupAdmin())->get(route('admin.backups.index'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('runs.0.status', 'pending')
-            ->where('runs.0.starts_at', '2026-12-08T10:01:00+00:00')
-            ->where('runs.0.stage_label', null)
-            ->where('runs.0.expected_seconds', null)
-            ->where('runs.1.status', 'running')
-            ->where('runs.1.stage_label', 'Zipping files')
-            ->where('runs.1.stage_percent', 40)
-            ->where('runs.1.expected_seconds', 42)
-            ->where('runs.2.stage_label', null));
+            ->where('runs.data.0.status', 'pending')
+            ->where('runs.data.0.starts_at', '2026-12-08T10:01:00+00:00')
+            ->where('runs.data.0.stage_label', null)
+            ->where('runs.data.0.expected_seconds', null)
+            ->where('runs.data.1.status', 'running')
+            ->where('runs.data.1.stage_label', 'Zipping files')
+            ->where('runs.data.1.stage_percent', 40)
+            ->where('runs.data.1.expected_seconds', 42)
+            ->where('runs.data.2.stage_label', null));
+});
+
+it('pages the runs and keeps the backup in progress on every page', function () {
+    BackupRun::factory()->running()->create(['type' => BackupType::Full, 'stage' => BackupStage::ZippingFiles]);
+    BackupRun::factory()->count(10)->create([
+        'status' => BackupRunStatus::Succeeded,
+        'started_at' => now()->subHour(),
+        'finished_at' => now()->subHour()->addMinute(),
+    ]);
+
+    $this->actingAs(backupAdmin())->get(route('admin.backups.index', ['page' => 2]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->count('runs.data', 1)
+            ->where('runs.data.0.status', 'running')
+            ->where('activeRun.status', 'running')
+            ->where('activeRun.stage_label', 'Zipping files'));
+
+    $this->actingAs(backupAdmin())->get(route('admin.backups.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->count('runs.data', 10)
+            ->where('activeRun.status', 'running'));
 });
 
 it('rejects an unknown backup type', function () {
@@ -203,6 +241,9 @@ it('writes the backup a run asked for and records it', function () {
 
     $run->refresh();
     expect($run->status)->toBe(BackupRunStatus::Succeeded)
+        // The process that claimed it, for spotting a run whose process died.
+        ->and($run->process_id)->toBe(getmypid())
+        ->and($run->process_host)->toBe(gethostname())
         ->and($run->file_name)->toMatch('/^'.BackupManager::FILE_NAME_PATTERN.'$/')
         ->and($run->size_bytes)->toBeGreaterThan(0)
         // The last step the backup reported on its way through.

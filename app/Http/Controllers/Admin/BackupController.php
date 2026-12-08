@@ -32,18 +32,28 @@ class BackupController extends Controller
 {
     use FlashesToasts;
 
-    /** How many past runs the page lists. */
-    private const RECENT_RUNS = 15;
+    /** How many past runs each page of the list shows. */
+    private const RUNS_PER_PAGE = 10;
 
     public function index(BackupManager $backups, BackupImporter $importer): Response
     {
+        // The page polls while a backup is in flight, so a dead one clears here.
+        $backups->failAbandonedRuns();
+
+        $expectedSeconds = $this->lastDurations();
+
         $runs = BackupRun::query()
             ->with('requester:id,name')
             ->latest('id')
-            ->limit(self::RECENT_RUNS)
-            ->get();
+            ->paginate(self::RUNS_PER_PAGE)
+            ->through(fn (BackupRun $run): array => $this->runSummary($run, $expectedSeconds));
 
-        $expectedSeconds = $this->lastDurations();
+        // Looked up apart from the list, so its progress shows on every page.
+        $activeRun = BackupRun::query()
+            ->with('requester:id,name')
+            ->whereIn('status', [BackupRunStatus::Pending, BackupRunStatus::Running])
+            ->latest('id')
+            ->first();
 
         /*
          * The disk is read on every visit. If it cannot be read, the page
@@ -64,25 +74,8 @@ class BackupController extends Controller
             'health' => $health,
             'backups' => $archives,
             'diskError' => $diskError,
-            'runs' => $runs->map(fn (BackupRun $run): array => [
-                'id' => $run->id,
-                'type' => $run->type->value,
-                'type_label' => $run->type->label(),
-                'status' => $run->status->value,
-                'status_label' => $run->status->label(),
-                'is_in_flight' => $run->status->isInFlight(),
-                'stage_label' => $run->status === BackupRunStatus::Running ? $run->stage?->label() : null,
-                'stage_percent' => $run->status === BackupRunStatus::Running ? $run->stage?->percent() : null,
-                'starts_at' => $run->created_at === null ? null : BackupManager::startsAt($run->created_at)->toIso8601String(),
-                'expected_seconds' => $expectedSeconds[$run->type->value] ?? null,
-                'requester_name' => $run->isScheduled() ? null : ($run->requester->name ?? 'Deleted user'),
-                'file_name' => $run->file_name,
-                'size_bytes' => $run->size_bytes,
-                'error' => $run->error,
-                'requested_at' => $run->created_at?->toIso8601String(),
-                'started_at' => $run->started_at?->toIso8601String(),
-                'finished_at' => $run->finished_at?->toIso8601String(),
-            ])->all(),
+            'runs' => $runs,
+            'activeRun' => $activeRun === null ? null : $this->runSummary($activeRun, $expectedSeconds),
             // Only a local development install offers the import at all.
             'import' => $importer->isOffered() ? [
                 'blocked_reason' => $importer->blockedReason(),
@@ -100,6 +93,35 @@ class BackupController extends Controller
                 'max_storage_mb' => (int) config('backup.cleanup.default_strategy.delete_oldest_backups_when_using_more_megabytes_than'),
             ],
         ]);
+    }
+
+    /**
+     * One run as the page shows it.
+     *
+     * @param  array<string, int>  $expectedSeconds
+     * @return array<string, mixed>
+     */
+    private function runSummary(BackupRun $run, array $expectedSeconds): array
+    {
+        return [
+            'id' => $run->id,
+            'type' => $run->type->value,
+            'type_label' => $run->type->label(),
+            'status' => $run->status->value,
+            'status_label' => $run->status->label(),
+            'is_in_flight' => $run->status->isInFlight(),
+            'stage_label' => $run->status === BackupRunStatus::Running ? $run->stage?->label() : null,
+            'stage_percent' => $run->status === BackupRunStatus::Running ? $run->stage?->percent() : null,
+            'starts_at' => $run->created_at === null ? null : BackupManager::startsAt($run->created_at)->toIso8601String(),
+            'expected_seconds' => $expectedSeconds[$run->type->value] ?? null,
+            'requester_name' => $run->isScheduled() ? null : ($run->requester->name ?? 'Deleted user'),
+            'file_name' => $run->file_name,
+            'size_bytes' => $run->size_bytes,
+            'error' => $run->error,
+            'requested_at' => $run->created_at?->toIso8601String(),
+            'started_at' => $run->started_at?->toIso8601String(),
+            'finished_at' => $run->finished_at?->toIso8601String(),
+        ];
     }
 
     public function store(Request $request, BackupManager $backups): RedirectResponse

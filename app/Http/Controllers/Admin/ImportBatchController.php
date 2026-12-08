@@ -47,7 +47,7 @@ class ImportBatchController extends Controller
 {
     use FlashesToasts;
 
-    private const PER_PAGE = 20;
+    private const PER_PAGE = 10;
 
     public function __construct(
         private readonly ApplyImportBatch $applier,

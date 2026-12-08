@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property BackupType $type
  * @property BackupRunStatus $status
  * @property BackupStage|null $stage
+ * @property int|null $process_id
+ * @property string|null $process_host
  * @property int|null $requested_by
  * @property string|null $file_name
  * @property int|null $size_bytes
@@ -30,7 +32,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $updated_at
  * @property User|null $requester
  */
-#[Fillable(['type', 'status', 'stage', 'requested_by', 'file_name', 'size_bytes', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['type', 'status', 'stage', 'process_id', 'process_host', 'requested_by', 'file_name', 'size_bytes', 'error', 'started_at', 'finished_at'])]
 class BackupRun extends Model
 {
     /** @use HasFactory<BackupRunFactory> */
@@ -45,6 +47,7 @@ class BackupRun extends Model
             'type' => BackupType::class,
             'status' => BackupRunStatus::class,
             'stage' => BackupStage::class,
+            'process_id' => 'integer',
             'size_bytes' => 'integer',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',

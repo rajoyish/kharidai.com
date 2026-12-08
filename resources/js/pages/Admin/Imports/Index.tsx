@@ -154,6 +154,7 @@ export default function ImportsIndex({
                     <PaginationLinks
                         links={batches.links}
                         label="Import batch pages"
+                        only={['batches']}
                     />
                 </div>
             </PagePanel>

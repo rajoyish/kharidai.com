@@ -73,8 +73,11 @@ Schedule::command('suppliers:scan', ['--due'])
 | Backups (Admin → Backups). The daily full backup is only queued here; the
 | work happens in `backups:process`, which the scheduler starts in the
 | background whenever a backup is waiting, so a multi-minute dump never holds
-| up the rest of the minute's schedule or a web request. The 90-minute lock
-| outlasts BackupManager::STALE_AFTER_MINUTES. Times are the shop's (Nepal),
+| up the rest of the minute's schedule or a web request. There is no overlap
+| lock: one backup at a time is already ensured by BackupManager (nothing is
+| queued while another backup is in flight, and claiming is atomic), and a
+| lock would outlive a killed process and hold up the next backup for its
+| whole expiry. Times are the shop's (Nepal),
 | so the backup runs in its quietest hours. A scheduled backup that
 | succeeds is followed by retention cleanup.
 */
@@ -86,7 +89,6 @@ Schedule::call(fn (BackupManager $backups) => $backups->request(BackupType::Full
 Schedule::command('backups:process')
     ->everyMinute()
     ->when(fn (BackupManager $backups): bool => $backups->hasPendingRun())
-    ->withoutOverlapping(90)
     ->runInBackground();
 
 /*
