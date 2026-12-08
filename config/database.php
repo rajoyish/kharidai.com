@@ -62,6 +62,16 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            // Backups (spatie/laravel-backup): one consistent snapshot of the
+            // InnoDB tables without locking the shop while it dumps.
+            // DB_DUMP_BINARY_PATH is the folder holding mysqldump, for a host
+            // whose cron PATH does not include it.
+            'dump' => [
+                'use_single_transaction' => true,
+                'skip_lock_tables' => true,
+                'timeout' => 600,
+                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', ''),
+            ],
         ],
 
         'mariadb' => [

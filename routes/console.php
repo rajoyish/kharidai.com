@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\BackupType;
+use App\Services\Backups\BackupManager;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -66,3 +68,32 @@ Schedule::command('suppliers:scan', ['--due'])
     ->everyFiveMinutes()
     ->withoutOverlapping(10)
     ->runInBackground();
+
+/*
+| Backups (Admin → Backups). The daily full backup is only queued here; the
+| work happens in `backups:process`, which the scheduler starts in the
+| background whenever a backup is waiting, so a multi-minute dump never holds
+| up the rest of the minute's schedule or a web request. The 90-minute lock
+| outlasts BackupManager::STALE_AFTER_MINUTES. Times are the shop's (Nepal),
+| so the backup runs in its quietest hours. A scheduled backup that
+| succeeds is followed by retention cleanup.
+*/
+Schedule::call(fn (BackupManager $backups) => $backups->request(BackupType::Full, null))
+    ->name('backups:queue-daily')
+    ->timezone('Asia/Kathmandu')
+    ->dailyAt('02:30');
+
+Schedule::command('backups:process')
+    ->everyMinute()
+    ->when(fn (BackupManager $backups): bool => $backups->hasPendingRun())
+    ->withoutOverlapping(90)
+    ->runInBackground();
+
+/*
+| Checks the backups against the health rules in config/backup.php (a full
+| backup from the last day, storage under the cap) and alerts the admin bot
+| when they fail. Late morning, so a failed 02:30 backup is noticed that day.
+*/
+Schedule::command('backup:monitor')
+    ->timezone('Asia/Kathmandu')
+    ->dailyAt('09:00');

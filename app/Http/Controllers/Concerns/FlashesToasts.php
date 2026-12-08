@@ -12,9 +12,15 @@ trait FlashesToasts
 {
     /**
      * @param  'success'|'error'|'info'|'warning'  $type
+     * @param  bool  $shouldPersist  Keep it on screen until dismissed, for a
+     *                               message too long to read in a few seconds.
      */
-    protected function toast(string $type, string $message): void
+    protected function toast(string $type, string $message, bool $shouldPersist = false): void
     {
-        Inertia::flash('toast', ['type' => $type, 'message' => $message]);
+        Inertia::flash('toast', array_filter([
+            'type' => $type,
+            'message' => $message,
+            'persist' => $shouldPersist ?: null,
+        ]));
     }
 }

@@ -12,6 +12,7 @@ use App\Observers\ProductObserver;
 use App\Observers\ServiceEngagementObserver;
 use App\Services\Mail\QuotaAwareMailManager;
 use App\Services\Telegram\AdminBot\ActivityAlerts;
+use App\Services\Telegram\AdminBot\BackupAlerts;
 use App\Services\Telegram\AdminBot\CatalogAlerts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -84,6 +85,9 @@ class AppServiceProvider extends ServiceProvider
         // New account and new order alerts for the same bot, kept out of
         // app/Listeners for the same reason.
         Event::subscribe(ActivityAlerts::class);
+
+        // Backup failures and unhealthy backups, for the same bot.
+        Event::subscribe(BackupAlerts::class);
     }
 
     /**
