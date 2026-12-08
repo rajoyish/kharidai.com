@@ -1,5 +1,12 @@
 import { router, useForm } from '@inertiajs/react';
-import { BookOpen, ChevronRight, Lock, Sparkles, Tag } from 'lucide-react';
+import {
+    BookOpen,
+    ChevronRight,
+    Lock,
+    Search,
+    Sparkles,
+    Tag,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -138,6 +145,166 @@ function allowedDecisions(item: Item): string[] {
 
 function isDecided(item: Item): boolean {
     return item.status === 'pending' && item.decision !== null;
+}
+
+type ReviewState = 'waiting' | 'decided' | 'applied' | 'skipped';
+
+/** Where an item stands in the review, as its corner pill shows it. */
+function reviewState(item: Item): ReviewState {
+    if (item.status !== 'pending') {
+        return item.status;
+    }
+
+    return item.decision === null ? 'waiting' : 'decided';
+}
+
+const REVIEW_STATE_LABELS: Record<ReviewState, string> = {
+    waiting: 'Waiting',
+    decided: 'Decided',
+    applied: 'Applied',
+    skipped: 'Skipped',
+};
+
+type Filters = {
+    search: string;
+    kind: 'all' | Item['kind'];
+    state: 'all' | ReviewState;
+};
+
+const NO_FILTERS: Filters = { search: '', kind: 'all', state: 'all' };
+
+function matchesFilters(item: Item, filters: Filters): boolean {
+    if (filters.kind !== 'all' && item.kind !== filters.kind) {
+        return false;
+    }
+
+    if (filters.state !== 'all' && reviewState(item) !== filters.state) {
+        return false;
+    }
+
+    const needle = filters.search.trim().toLowerCase();
+
+    return (
+        needle === '' ||
+        [item.payload.name, item.key, item.payload.product?.title ?? '']
+            .join(' ')
+            .toLowerCase()
+            .includes(needle)
+    );
+}
+
+/** Narrow the cards by name, kind and review state. */
+function FilterBar({
+    items,
+    filters,
+    visibleCount,
+    onChange,
+}: {
+    items: Item[];
+    filters: Filters;
+    visibleCount: number;
+    onChange: (filters: Filters) => void;
+}) {
+    const kindCounts = new Map<string, { label: string; count: number }>();
+    const stateCounts = new Map<ReviewState, number>();
+
+    for (const item of items) {
+        const kind = kindCounts.get(item.kind);
+        kindCounts.set(item.kind, {
+            label: item.kind_label,
+            count: (kind?.count ?? 0) + 1,
+        });
+        stateCounts.set(
+            reviewState(item),
+            (stateCounts.get(reviewState(item)) ?? 0) + 1,
+        );
+    }
+
+    const isFiltered =
+        filters.search !== '' ||
+        filters.kind !== 'all' ||
+        filters.state !== 'all';
+
+    return (
+        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
+            <div className="relative w-full md:w-72">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                    type="search"
+                    className="pl-8"
+                    placeholder="Search name or key"
+                    aria-label="Search items by name or key"
+                    value={filters.search}
+                    onChange={(event) =>
+                        onChange({ ...filters, search: event.target.value })
+                    }
+                />
+            </div>
+
+            <Select
+                value={filters.kind}
+                onValueChange={(kind) =>
+                    onChange({ ...filters, kind: kind as Filters['kind'] })
+                }
+            >
+                <SelectTrigger
+                    className="w-full md:w-44"
+                    aria-label="Filter by kind"
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">All kinds</SelectItem>
+                    {[...kindCounts].map(([kind, { label, count }]) => (
+                        <SelectItem key={kind} value={kind}>
+                            {label} ({count})
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+
+            <Select
+                value={filters.state}
+                onValueChange={(state) =>
+                    onChange({ ...filters, state: state as Filters['state'] })
+                }
+            >
+                <SelectTrigger
+                    className="w-full md:w-44"
+                    aria-label="Filter by review state"
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="all">All states</SelectItem>
+                    {(Object.keys(REVIEW_STATE_LABELS) as ReviewState[])
+                        .filter((state) => stateCounts.has(state))
+                        .map((state) => (
+                            <SelectItem key={state} value={state}>
+                                {REVIEW_STATE_LABELS[state]} (
+                                {stateCounts.get(state)})
+                            </SelectItem>
+                        ))}
+                </SelectContent>
+            </Select>
+
+            {isFiltered && (
+                <>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onChange(NO_FILTERS)}
+                    >
+                        Clear filters
+                    </Button>
+                    <span className="text-sm text-muted-foreground tabular-nums">
+                        Showing {visibleCount} of {items.length}
+                    </span>
+                </>
+            )}
+        </div>
+    );
 }
 
 /** The pill in a card's corner: where the item stands in the review. */
@@ -909,16 +1076,27 @@ export default function ImportShow({
     const [confirming, setConfirming] = useState<Confirming | null>(null);
     const [applyingItemId, setApplyingItemId] = useState<number | null>(null);
     const [selection, setSelection] = useState<Set<number>>(new Set());
+    const [filters, setFilters] = useState<Filters>(NO_FILTERS);
     const isPending = batch.status === 'pending';
 
     const waitingItems = useMemo(
         () => items.filter((item) => item.status === 'pending'),
         [items],
     );
-    // Ticks on items that were applied since are dropped, not carried over.
+    const visibleItems = useMemo(
+        () => items.filter((item) => matchesFilters(item, filters)),
+        [items, filters],
+    );
+    // Bulk actions reach only the cards the filters leave on screen.
+    const visibleWaitingItems = useMemo(
+        () => visibleItems.filter((item) => item.status === 'pending'),
+        [visibleItems],
+    );
+    // Ticks on items applied since are dropped; ticks a filter hides sit out
+    // of bulk actions and come back when the filter is cleared.
     const selectedItems = useMemo(
-        () => waitingItems.filter((item) => selection.has(item.id)),
-        [waitingItems, selection],
+        () => visibleWaitingItems.filter((item) => selection.has(item.id)),
+        [visibleWaitingItems, selection],
     );
     const decidedCount = items.filter(isDecided).length;
     const doneCount = items.length - waitingItems.length;
@@ -981,11 +1159,20 @@ export default function ImportShow({
                             ` (${decidedCount} decided)`} · {doneCount} done
                     </p>
 
-                    {isPending && waitingItems.length > 0 && (
+                    {items.length > 1 && (
+                        <FilterBar
+                            items={items}
+                            filters={filters}
+                            visibleCount={visibleItems.length}
+                            onChange={setFilters}
+                        />
+                    )}
+
+                    {isPending && visibleWaitingItems.length > 0 && (
                         <BulkActions
                             batchId={batch.id}
                             selectedItems={selectedItems}
-                            waitingItems={waitingItems}
+                            waitingItems={visibleWaitingItems}
                             productOptions={productOptions}
                             decisions={decisions}
                             onSelect={(ids) => setSelection(new Set(ids))}
@@ -998,8 +1185,21 @@ export default function ImportShow({
                         />
                     )}
 
+                    {visibleItems.length === 0 && (
+                        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                            No items match these filters.
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setFilters(NO_FILTERS)}
+                            >
+                                Clear filters
+                            </Button>
+                        </div>
+                    )}
+
                     <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                        {items.map((item) => {
+                        {visibleItems.map((item) => {
                             const isReviewable =
                                 isPending && item.status === 'pending';
                             const isSelected = selection.has(item.id);

@@ -42,7 +42,8 @@ class BackupManager
     /**
      * A running backup older than this died with its process and is marked
      * failed, so a new one can be asked for. The dump's own timeout is 10
-     * minutes; zipping the uploads takes a fraction of that.
+     * minutes; zipping the uploads takes a fraction of that. A run whose
+     * process is seen to be gone is failed sooner: see failAbandonedRuns().
      */
     public const STALE_AFTER_MINUTES = 60;
 
@@ -51,6 +52,9 @@ class BackupManager
      * runs it every minute), so a queued backup knows when it will start.
      */
     public const PROCESS_EVERY_MINUTES = 1;
+
+    /** posix_kill()'s "no such process" error (ESRCH). */
+    private const NO_SUCH_PROCESS = 3;
 
     /** Backup file names, as BackupJob::FILENAME_FORMAT writes them. */
     public const FILE_NAME_PATTERN = '[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}\.zip';
@@ -62,7 +66,7 @@ class BackupManager
      */
     public function request(BackupType $type, ?User $admin): ?string
     {
-        $this->failStaleRuns();
+        $this->failAbandonedRuns();
 
         if (BackupRun::query()->whereIn('status', [BackupRunStatus::Pending, BackupRunStatus::Running])->exists()) {
             return 'A backup is already queued or running. Wait for it to finish.';
@@ -96,7 +100,7 @@ class BackupManager
      */
     public function claimNext(): ?BackupRun
     {
-        $this->failStaleRuns();
+        $this->failAbandonedRuns();
 
         $candidates = BackupRun::query()
             ->where('status', BackupRunStatus::Pending)
@@ -107,7 +111,13 @@ class BackupManager
             $claimed = BackupRun::query()
                 ->whereKey($id)
                 ->where('status', BackupRunStatus::Pending)
-                ->update(['status' => BackupRunStatus::Running, 'stage' => BackupStage::Starting, 'started_at' => now()]);
+                ->update([
+                    'status' => BackupRunStatus::Running,
+                    'stage' => BackupStage::Starting,
+                    'process_id' => getmypid() ?: null,
+                    'process_host' => gethostname() ?: null,
+                    'started_at' => now(),
+                ]);
 
             if ($claimed === 1) {
                 return BackupRun::query()->whereKey($id)->firstOrFail();
@@ -313,16 +323,57 @@ class BackupManager
         return Config::fromArray($settings);
     }
 
-    private function failStaleRuns(): void
+    /**
+     * Mark failed the running backups that can no longer finish: those whose
+     * process, on this machine, is gone (killed, or the machine restarted),
+     * and any running longer than STALE_AFTER_MINUTES. Called before a backup
+     * is queued or claimed and whenever Admin → Backups loads, so a dead run
+     * never holds the page or the next backup up.
+     */
+    public function failAbandonedRuns(): void
     {
+        $abandoned = [
+            'status' => BackupRunStatus::Failed,
+            'error' => 'The backup stopped before it finished, most likely killed by the host. Try again.',
+            'finished_at' => now(),
+        ];
+
         BackupRun::query()
             ->where('status', BackupRunStatus::Running)
             ->where('started_at', '<', now()->subMinutes(self::STALE_AFTER_MINUTES))
-            ->update([
-                'status' => BackupRunStatus::Failed,
-                'error' => 'The backup stopped before it finished, most likely killed by the host. Try again.',
-                'finished_at' => now(),
-            ]);
+            ->update($abandoned);
+
+        $host = gethostname();
+
+        if ($host === false || ! function_exists('posix_kill')) {
+            return;
+        }
+
+        $deadIds = BackupRun::query()
+            ->where('status', BackupRunStatus::Running)
+            ->where('process_host', $host)
+            ->whereNotNull('process_id')
+            ->get(['id', 'process_id'])
+            ->reject(fn (BackupRun $run): bool => $this->isProcessAlive((int) $run->process_id))
+            ->modelKeys();
+
+        if ($deadIds !== []) {
+            // Still running in the condition: the process may have just finished it.
+            BackupRun::query()->whereKey($deadIds)->where('status', BackupRunStatus::Running)->update($abandoned);
+        }
+    }
+
+    /**
+     * Whether a process with this id exists. One owned by another user
+     * counts as alive: only "no such process" proves it is gone.
+     */
+    private function isProcessAlive(int $processId): bool
+    {
+        if ($processId === getmypid() || posix_kill($processId, 0)) {
+            return true;
+        }
+
+        return posix_get_last_error() !== self::NO_SUCH_PROCESS;
     }
 
     private function fail(BackupRun $run, Throwable $exception): void

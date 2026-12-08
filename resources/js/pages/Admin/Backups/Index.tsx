@@ -16,6 +16,8 @@ import {
 import type { ImportSettings, ImportSource } from '@/components/backup-import';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
+import type { PaginationLink } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { TaskProgress } from '@/components/task-progress';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -212,13 +214,16 @@ export default function BackupsIndex({
     health,
     backups,
     runs,
+    activeRun: runInFlight,
     diskError,
     settings,
     import: importSettings,
 }: {
     health: Health[];
     backups: Archive[];
-    runs: Run[];
+    runs: { data: Run[]; links: PaginationLink[] };
+    /** The newest queued or running backup, whichever page of runs is open. */
+    activeRun: Run | null;
     diskError: string | null;
     settings: Settings;
     import: ImportSettings | null;
@@ -230,11 +235,18 @@ export default function BackupsIndex({
     const [isConfirmingCleanup, setIsConfirmingCleanup] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const runInFlight = runs.find((run) => run.is_in_flight) ?? null;
-
     const { start, stop } = usePoll(
         5000,
-        { only: ['health', 'backups', 'runs', 'diskError', 'import'] },
+        {
+            only: [
+                'health',
+                'backups',
+                'runs',
+                'activeRun',
+                'diskError',
+                'import',
+            ],
+        },
         { autoStart: runInFlight !== null },
     );
 
@@ -526,7 +538,7 @@ export default function BackupsIndex({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {runs.length === 0 ? (
+                                {runs.data.length === 0 ? (
                                     <TableRow>
                                         <TableCell
                                             colSpan={5}
@@ -536,7 +548,7 @@ export default function BackupsIndex({
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    runs.map((run) => (
+                                    runs.data.map((run) => (
                                         <TableRow key={run.id}>
                                             <TableCell className="whitespace-nowrap">
                                                 {formatDate(run.requested_at)}
@@ -585,6 +597,11 @@ export default function BackupsIndex({
                                 )}
                             </TableBody>
                         </Table>
+                        <PaginationLinks
+                            links={runs.links}
+                            label="Backup run pages"
+                            only={['runs']}
+                        />
                     </section>
                 </div>
             </PagePanel>
