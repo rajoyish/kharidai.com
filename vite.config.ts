@@ -10,6 +10,16 @@ export default defineConfig(({ command }) => ({
     resolve: {
         dedupe: ['react', 'react-dom'],
     },
+    server: {
+        watch: {
+            // Vite watches the whole project except node_modules and .git.
+            // vendor and storage hold nothing it serves, but on Windows they
+            // add ~16,000 entries for chokidar to walk, costing about 5 seconds
+            // of CPU and 180 MB on every start and every restart (a .env edit
+            // restarts the server). macOS's native watcher hides that cost.
+            ignored: ['**/vendor/**', '**/storage/**'],
+        },
+    },
     ssr: {
         // Bundle every dependency into `bootstrap/ssr/ssr.js`. Nothing is ever
         // built or installed on the shared host and the deploy does not ship

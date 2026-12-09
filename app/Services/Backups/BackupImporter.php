@@ -2,8 +2,10 @@
 
 namespace App\Services\Backups;
 
+use App\Enums\BackupRunStatus;
 use App\Enums\BackupType;
 use App\Exceptions\BackupImportFailed;
+use App\Models\BackupRun;
 use Illuminate\Database\ConfigurationUrlParser;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
@@ -30,7 +32,8 @@ use ZipArchive;
  *  2. backs up the current local database to Admin → Backups;
  *  3. drops every local table, loads the dump with the `mysql` client and
  *     runs the migrations, so the schema matches the local code; if loading
- *     fails, the local backup from step 2 is loaded back;
+ *     fails, the local backup from step 2 is loaded back; backups the
+ *     archive caught queued or running are marked failed;
  *  4. optionally copies the archive's uploads into storage/app (never the
  *     production Telegram scanner session, never .env);
  *  5. optionally lets this app read the production encrypted columns, by
@@ -390,6 +393,8 @@ class BackupImporter
                 throw new BackupImportFailed('The dump could not be loaded, so the local database was put back as it was. '.$exception->getMessage());
             }
 
+            $this->closeArchivedRuns();
+
             $filesRestored = $shouldRestoreFiles ? $this->restoreFiles($zip, storage_path()) : 0;
             $key = $this->handleArchiveKey($zip, $shouldTrustArchiveKey);
         } finally {
@@ -560,6 +565,27 @@ class BackupImporter
         if (Artisan::call('migrate', ['--force' => true]) !== 0) {
             throw new BackupImportFailed('The data loaded, but the migrations failed: '.trim(Artisan::output()));
         }
+    }
+
+    /**
+     * Fail the backups the archive holds as queued or running.
+     *
+     * A backup's dump is taken while its own run is still in progress, so
+     * every archive carries that run as running, on the production server.
+     * Here no process can ever finish it, and BackupManager::failAbandonedRuns()
+     * only recognises a dead process on this machine, so it would hold the
+     * backup buttons for an hour or more. A queued one would otherwise be
+     * taken up by the local scheduler.
+     */
+    public function closeArchivedRuns(): void
+    {
+        BackupRun::query()
+            ->whereIn('status', [BackupRunStatus::Pending, BackupRunStatus::Running])
+            ->update([
+                'status' => BackupRunStatus::Failed,
+                'error' => 'Imported from a backup taken while this run was still in progress, so it cannot finish here.',
+                'finished_at' => now(),
+            ]);
     }
 
     /**

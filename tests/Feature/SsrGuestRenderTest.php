@@ -119,6 +119,9 @@ beforeEach(function () {
     // gateway post to the Vite dev server instead of the bundle under test.
     Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
 
+    // TestCase blocks unfaked HTTP; the local SSR server is the one real call allowed here.
+    Http::allowStrayRequests(['http://127.0.0.1:'.SSR_TEST_PORT.'/*']);
+
     // phpunit.xml disables SSR for the rest of the suite, so opt this file back in.
     config([
         'inertia.ssr.enabled' => true,

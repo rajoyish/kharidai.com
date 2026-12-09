@@ -1,8 +1,12 @@
 <?php
 
+use App\Enums\BackupRunStatus;
+use App\Enums\BackupType;
 use App\Exceptions\BackupImportFailed;
+use App\Models\BackupRun;
 use App\Models\User;
 use App\Services\Backups\BackupImporter;
+use App\Services\Backups\BackupManager;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
@@ -236,6 +240,21 @@ it('reads an archive before anything is changed', function (array $entries, ?str
     'encrypted, no password given' => [['db-dumps/a.sql' => 'SELECT 1;'], 'secret', null, 'enter its password'],
     'encrypted, wrong password' => [['db-dumps/a.sql' => 'SELECT 1;'], 'secret', 'wrong', 'Check the archive password'],
 ]);
+
+it('fails the backups an archive caught queued or running, so they never block a local backup', function () {
+    $production = ['process_host' => 'live.example.com', 'process_id' => 4242];
+    $caughtRunning = BackupRun::factory()->running()->create([...$production, 'started_at' => now()->addHours(5)]);
+    $caughtQueued = BackupRun::factory()->create();
+    $finished = BackupRun::factory()->create(['status' => BackupRunStatus::Succeeded, 'finished_at' => now()->subDay()]);
+
+    app(BackupImporter::class)->closeArchivedRuns();
+
+    expect($caughtRunning->fresh()->status)->toBe(BackupRunStatus::Failed)
+        ->and($caughtRunning->fresh()->error)->toContain('still in progress')
+        ->and($caughtQueued->fresh()->status)->toBe(BackupRunStatus::Failed)
+        ->and($finished->fresh()->status)->toBe(BackupRunStatus::Succeeded)
+        ->and(app(BackupManager::class)->request(BackupType::Database, null))->toBeNull();
+});
 
 it('finds the dump in a readable archive', function () {
     $path = makeArchive(['db-dumps/mysql-shop.sql' => 'SELECT 1;'], 'secret');

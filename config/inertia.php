@@ -23,6 +23,13 @@ return [
         // configurable without a code change.
         'url' => env('INERTIA_SSR_URL', 'http://127.0.0.1:13714'),
 
+        // Seconds to wait for a render before falling back to client-side
+        // rendering. Without it the HTTP client waits 30 seconds, as long as
+        // PHP's own time limit, so a stalled render (a cold Vite dev server,
+        // or a Node process still booting) ends the request with a fatal
+        // "Maximum execution time" error instead of a client-rendered page.
+        'timeout' => (int) env('INERTIA_SSR_TIMEOUT', 10),
+
         'bundle' => base_path('bootstrap/ssr/ssr.js'),
     ],
 

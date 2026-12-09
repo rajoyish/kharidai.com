@@ -344,7 +344,7 @@ it('tells the admin bot about each backup that is written, and who asked for it'
     $alerts = sentBackupAlerts();
     expect($alerts)->toHaveCount(1)
         ->and($alerts[0])->toContain('Full backup done')
-        ->and($alerts[0])->toContain('Asked for by '.$admin->name);
+        ->and($alerts[0])->toContain('Asked for by '.e($admin->name));
 
     File::deleteDirectory($source);
 });

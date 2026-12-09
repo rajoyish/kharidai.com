@@ -218,7 +218,12 @@ function uploadFailureMessage(error: unknown): string {
         }
 
         try {
-            const body = JSON.parse(response.data) as {
+            // A PHP warning printed before the JSON would hide the reason, so
+            // read from the first brace.
+            const data = String(response.data);
+            const body = JSON.parse(
+                data.slice(Math.max(0, data.indexOf('{'))),
+            ) as {
                 message?: string;
                 errors?: Record<string, string[]>;
             };
