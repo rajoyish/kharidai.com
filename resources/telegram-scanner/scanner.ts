@@ -29,10 +29,14 @@ type Limits = {
     reply_wait_ms: number;
 };
 
+/** Buttons to open one by one, and the button that returns to the list. */
+type Opener = { button: string; back?: string; max?: number };
+
 type Recipe = {
     steps?: ({ send: string } | { click: string })[];
     pages?: { next: string; max?: number };
-    items?: { button: string; back?: string; max?: number };
+    items?: Opener;
+    details?: Opener;
 };
 
 type Request = {
@@ -47,6 +51,8 @@ type Request = {
     bot_username?: string;
     recipe?: Recipe;
     limits?: Partial<Limits>;
+    /** Open each product with `recipe.details`. Slow: exports only. */
+    with_details?: boolean;
 };
 
 type CollectedButton = { text: string; data: string | null };
@@ -56,6 +62,8 @@ type CollectedMessage = {
     text: string;
     buttons: CollectedButton[][];
     source_button: CollectedButton | null;
+    /** A product's own page, opened by `recipe.details`, not a listing. */
+    details?: true;
 };
 
 class RecipeError extends Error {}
@@ -220,6 +228,13 @@ async function collect(request: Request): Promise<void> {
     const collected: CollectedMessage[] = [];
     let truncated = false;
 
+    /**
+     * Every message of a reply the bot split in several, oldest first, by the
+     * id of the one the scanner went on with. A long product description
+     * often arrives apart from the message holding its buttons.
+     */
+    const replyTexts = new Map<number, string>();
+
     const pause = () =>
         sleep(
             limits.min_delay_ms +
@@ -255,6 +270,9 @@ async function collect(request: Request): Promise<void> {
                     current &&
                     (current.editDate ?? 0) !== (edited.editDate ?? 0)
                 ) {
+                    // Edited in place: any text kept for this id is stale.
+                    replyTexts.delete(current.id);
+
                     return current;
                 }
             }
@@ -274,10 +292,20 @@ async function collect(request: Request): Promise<void> {
             (message) => !message.out && message.id > afterId,
         );
 
-        return (
+        const chosen =
             answers.find((message) => (message.buttons ?? []).length > 0) ??
-            answers[0]
+            answers[0];
+
+        replyTexts.set(
+            chosen.id,
+            [...answers]
+                .sort((a, b) => a.id - b.id)
+                .map((message) => message.message ?? '')
+                .filter((text) => text.trim() !== '')
+                .join('\n\n'),
         );
+
+        return chosen;
     }
 
     const buttonsOf = (message: Api.Message): CollectedButton[][] =>
@@ -293,6 +321,7 @@ async function collect(request: Request): Promise<void> {
     const record = (
         message: Api.Message,
         source: CollectedButton | null = null,
+        isDetails = false,
     ): void => {
         if (collected.length >= limits.max_messages) {
             truncated = true;
@@ -302,9 +331,15 @@ async function collect(request: Request): Promise<void> {
 
         collected.push({
             id: message.id,
-            text: message.message ?? '',
+            // A product page keeps every part of a split reply; a listing
+            // keeps only its own text, so notices never reach price parsing.
+            text:
+                (isDetails ? replyTexts.get(message.id) : undefined) ??
+                message.message ??
+                '',
             buttons: buttonsOf(message),
             source_button: source,
+            ...(isDetails ? { details: true as const } : {}),
         });
     };
 
@@ -371,28 +406,63 @@ async function collect(request: Request): Promise<void> {
     ) {
         record(page);
 
-        const latest = recipe.items ? await openItems(page) : page;
+        const latest = await openListing(page);
 
         page = recipe.pages ? await click(latest, recipe.pages.next) : null;
     }
 
     /**
-     * Open each matching button of a listing and record the reply.
+     * Read what a listing leads to: each item's message when the recipe opens
+     * items, and each product's own page when details are asked for. Returns
+     * the latest copy of the listing, so the caller turns the page from it.
+     */
+    async function openListing(listing: Api.Message): Promise<Api.Message> {
+        const details =
+            request.with_details && recipe.details ? recipe.details : null;
+        const openDetails = (message: Api.Message) =>
+            details
+                ? openEach(message, details, async (reply, target) => {
+                      record(reply, target, true);
+
+                      return reply;
+                  })
+                : Promise.resolve(message);
+
+        if (!recipe.items) {
+            return openDetails(listing);
+        }
+
+        return openEach(listing, recipe.items, async (reply, target) => {
+            record(reply, target);
+
+            return openDetails(reply);
+        });
+    }
+
+    /**
+     * Open each matching button of a listing and hand the reply to `visit`,
+     * which returns the message to look for `back` on.
      *
      * Some bots delete the message a button belongs to and send a new one, so
      * after the first click the original listing is gone and its buttons are
      * refused. With `back`, each next button is therefore looked up, by its
      * callback data, on the listing `back` brought up. Returns that latest
-     * listing, so the caller turns the page from it.
+     * listing.
      */
-    async function openItems(listing: Api.Message): Promise<Api.Message> {
-        const items = recipe.items!;
+    async function openEach(
+        listing: Api.Message,
+        opener: Opener,
+        visit: (
+            reply: Api.Message,
+            target: CollectedButton,
+        ) => Promise<Api.Message>,
+    ): Promise<Api.Message> {
         await listing.getButtons();
-        const regex = pattern(items.button);
+        const regex = pattern(opener.button);
         const targets = (listing.buttons ?? [])
             .flat()
             .filter((button) => regex.test(button.text))
-            .slice(0, items.max ?? 100)
+            .slice(0, opener.max ?? 100)
             .map((button) => ({
                 text: button.text,
                 data: button.data
@@ -427,15 +497,19 @@ async function collect(request: Request): Promise<void> {
             await pause();
             const before = await latestId();
             await button.click({});
-            const itemMessage = await waitForReply(before, current);
-            record(itemMessage, target);
+            const reply = await visit(
+                await waitForReply(before, current),
+                target,
+            );
 
-            if (items.back) {
-                const back = await click(itemMessage, items.back);
+            if (opener.back) {
+                const back = await click(reply, opener.back);
 
                 if (!back) {
                     throw new RecipeError(
-                        'No button matches "back" in an item message.',
+                        opener === recipe.details
+                            ? 'No button matches "back" on a product page.'
+                            : 'No button matches "back" in an item message.',
                     );
                 }
 

@@ -165,6 +165,7 @@ it('queues a scan for the next scheduler run', function () {
     config(['telegram.scanner.api_id' => 1, 'telegram.scanner.api_hash' => 'hash']);
     $this->mock(ScannerSessionStore::class, function ($mock): void {
         $mock->shouldReceive('disabledReason')->andReturnNull();
+        $mock->shouldReceive('foreignSessionReason')->andReturnNull();
         $mock->shouldReceive('hasSession')->andReturnTrue();
     });
     $admin = User::factory()->create(['is_admin' => true]);

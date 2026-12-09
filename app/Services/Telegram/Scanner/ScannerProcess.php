@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Process;
  */
 class ScannerProcess
 {
+    /** Another run holds the scanner account: nothing was sent to Telegram. */
+    public const BUSY = 'SCANNER_BUSY';
+
     public function __construct(
         private readonly NodeBinary $node,
         private readonly ScannerSessionStore $sessions,
@@ -25,10 +28,12 @@ class ScannerProcess
 
     /**
      * @param  array<string, mixed>  $request
+     * @param  int|null  $timeoutSeconds  Longer than the usual limit for a run that opens every product.
      * @return array{ok: bool, result: array<string, mixed>, error_code: string|null, error: string|null, seconds: int|null}
      */
-    public function run(array $request): array
+    public function run(array $request, ?int $timeoutSeconds = null): array
     {
+        $timeoutSeconds ??= (int) config('telegram.scanner.timeout_seconds');
         $script = (string) config('telegram.scanner.script');
         $node = $this->node->resolve();
 
@@ -45,12 +50,36 @@ class ScannerProcess
             'api_hash' => (string) config('telegram.scanner.api_hash'),
         ];
 
+        // Telegram invalidates a session it sees used from two connections at
+        // once, which logs the scanner account out. The scheduler's lock only
+        // covers scheduled runs, so every run (a manual scan, explore, a
+        // login) takes this one. The OS releases it if PHP dies.
+        $lock = $this->sessions->lock();
+
+        if ($lock === null) {
+            return $this->failure(self::BUSY, 'Another scan is using the scanner account right now. Try again when it finishes.');
+        }
+
+        try {
+            return $this->runLocked($node, $script, $request, $timeoutSeconds);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $request
+     * @return array{ok: bool, result: array<string, mixed>, error_code: string|null, error: string|null, seconds: int|null}
+     */
+    private function runLocked(string $node, string $script, array $request, int $timeoutSeconds): array
+    {
         try {
             $process = Process::input((string) json_encode($request))
-                ->timeout((int) config('telegram.scanner.timeout_seconds'))
+                ->timeout($timeoutSeconds)
                 ->run([$node, '--max-old-space-size='.(int) config('telegram.scanner.memory_mb'), $script]);
         } catch (ProcessTimedOutException) {
-            return $this->failure('TIMEOUT', 'The scan took longer than '.config('telegram.scanner.timeout_seconds').' seconds and was stopped.');
+            return $this->failure('TIMEOUT', "The scan took longer than {$timeoutSeconds} seconds and was stopped.");
         }
 
         $result = null;

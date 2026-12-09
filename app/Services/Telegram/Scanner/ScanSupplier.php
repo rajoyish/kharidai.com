@@ -40,7 +40,7 @@ class ScanSupplier
             return 'TELEGRAM_API_ID and TELEGRAM_API_HASH are not set.';
         }
 
-        if (($reason = $this->sessions->disabledReason()) !== null) {
+        if (($reason = $this->sessions->disabledReason() ?? $this->sessions->foreignSessionReason()) !== null) {
             return $reason;
         }
 
@@ -90,10 +90,16 @@ class ScanSupplier
     }
 
     /**
-     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>, updated: int, out_of_stock: int, batch_id: int|null}
+     * With `$withDetails`, a dry run also opens each product's own page, as
+     * the recipe's `details` says, and adds `supplier_title` and
+     * `supplier_description` to every item. That takes minutes per page of
+     * products, so it is for exports only, never the scheduled scans.
+     *
+     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool, supplier_title?: string|null, supplier_description?: string|null}>, updated: int, out_of_stock: int, batch_id: int|null}
      */
-    public function scan(Supplier $supplier, bool $dryRun = false): array
+    public function scan(Supplier $supplier, bool $dryRun = false, bool $withDetails = false): array
     {
+        $withDetails = $withDetails && $dryRun;
         $outcome = ['ok' => false, 'error_code' => null, 'error' => null, 'items' => [], 'updated' => 0, 'out_of_stock' => 0, 'batch_id' => null];
 
         if (! $supplier->isScannable()) {
@@ -116,23 +122,31 @@ class ScanSupplier
                 'max_messages' => (int) config('telegram.scanner.max_messages'),
                 'reply_wait_ms' => (int) config('telegram.scanner.reply_wait_ms'),
             ],
-        ]);
+            'with_details' => $withDetails,
+        ], $withDetails ? (int) config('telegram.scanner.details_timeout_seconds') : null);
+
+        // Another run holds the account: nothing happened, so nothing is
+        // recorded or alerted, and the supplier stays due for the next tick.
+        if (! $run['ok'] && $run['error_code'] === ScannerProcess::BUSY) {
+            return [...$outcome, 'error_code' => ScannerProcess::BUSY, 'error' => $run['error']];
+        }
 
         if (! $run['ok']) {
             return $this->fail($supplier, $outcome, (string) $run['error_code'], (string) $run['error'], $dryRun, $run['seconds']);
         }
 
-        $items = $this->parser->parse($recipe, (array) ($run['result']['messages'] ?? []));
+        $messages = (array) ($run['result']['messages'] ?? []);
+        $items = $this->parser->parse($recipe, $messages);
 
         if ($items === []) {
-            return $this->fail($supplier, $outcome, 'RECIPE_MISMATCH', 'The recipe read no items from '.count((array) ($run['result']['messages'] ?? [])).' message(s). The supplier bot may have changed.', $dryRun);
+            return $this->fail($supplier, $outcome, 'RECIPE_MISMATCH', 'The recipe read no items from '.count($messages).' message(s). The supplier bot may have changed.', $dryRun);
+        }
+
+        if ($dryRun) {
+            return [...$outcome, 'ok' => true, 'items' => $withDetails ? $this->parser->withDetails($recipe, $items, $messages) : $items];
         }
 
         $outcome = [...$outcome, 'ok' => true, 'items' => $items];
-
-        if ($dryRun) {
-            return $outcome;
-        }
 
         $isFullCatalog = ! ($run['result']['truncated'] ?? false);
         $applied = $this->observations->apply($supplier, $items, $isFullCatalog, ImportBatchSource::Scan);

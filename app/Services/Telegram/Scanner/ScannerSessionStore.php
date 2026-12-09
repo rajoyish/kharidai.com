@@ -23,7 +23,61 @@ class ScannerSessionStore
         return $this->session() !== null;
     }
 
+    /**
+     * The session, only on the install that logged it in.
+     *
+     * Telegram logs an account out when it sees one session used from two
+     * places at once, so local and production must never share one. A
+     * session.enc copied from another install (local may even decrypt
+     * production's, through APP_PREVIOUS_KEYS) is never handed out: each
+     * install logs in with its own session. A session saved before sessions
+     * named their install is taken over by the first install that reads it.
+     */
     public function session(): ?string
+    {
+        $stored = $this->stored();
+
+        if ($stored === null || ($stored['home'] !== null && $stored['home'] !== $this->home())) {
+            return null;
+        }
+
+        if ($stored['home'] === null) {
+            $this->saveSession($stored['session']);
+        }
+
+        return $stored['session'];
+    }
+
+    /**
+     * Why the stored session cannot be used here, when it belongs to another
+     * install: the site it was logged in for.
+     */
+    public function foreignSessionReason(): ?string
+    {
+        $stored = $this->stored();
+
+        if ($stored === null || $stored['home'] === null || $stored['home'] === $this->home()) {
+            return null;
+        }
+
+        return 'The stored scanner session was logged in on another install ('.$stored['site'].'). Sharing one session logs the account out, so log this install in with its own: run `php artisan telegram:scanner-login` here.';
+    }
+
+    public function saveSession(string $session): void
+    {
+        $this->ensureDirectory();
+        File::put($this->path('session.enc'), Crypt::encryptString((string) json_encode([
+            'session' => $session,
+            'home' => $this->home(),
+            'site' => $this->site(),
+        ])));
+        @chmod($this->path('session.enc'), 0600);
+    }
+
+    /**
+     * @return array{session: string, home: string|null, site: string|null}|null
+     */
+    private function stored(): ?array
     {
         $path = $this->path('session.enc');
 
@@ -32,19 +86,33 @@ class ScannerSessionStore
         }
 
         try {
-            $session = Crypt::decryptString((string) File::get($path));
+            $plain = Crypt::decryptString((string) File::get($path));
         } catch (DecryptException) {
             return null;
         }
 
-        return $session === '' ? null : $session;
+        $data = json_decode($plain, true);
+
+        // Sessions saved before they named their install are the bare string.
+        $stored = is_array($data)
+            ? ['session' => (string) ($data['session'] ?? ''), 'home' => is_string($data['home'] ?? null) ? $data['home'] : null, 'site' => is_string($data['site'] ?? null) ? $data['site'] : null]
+            : ['session' => $plain, 'home' => null, 'site' => null];
+
+        return $stored['session'] === '' ? null : $stored;
     }
 
-    public function saveSession(string $session): void
+    /**
+     * This install: the site it serves and the machine it runs on. Neither
+     * travels with a copied storage directory.
+     */
+    private function home(): string
     {
-        $this->ensureDirectory();
-        File::put($this->path('session.enc'), Crypt::encryptString($session));
-        @chmod($this->path('session.enc'), 0600);
+        return hash('sha256', $this->site().'|'.gethostname());
+    }
+
+    private function site(): string
+    {
+        return (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: config('app.url'));
     }
 
     public function forgetSession(): void
@@ -80,6 +148,31 @@ class ScannerSessionStore
     public function enable(): void
     {
         File::delete($this->path('account.json'));
+    }
+
+    /**
+     * Take the right to use the session, without waiting. Returns the open
+     * lock file to release with flock(LOCK_UN), or null when another process
+     * holds it. The lock dies with the process that took it.
+     *
+     * @return resource|null
+     */
+    public function lock(): mixed
+    {
+        $this->ensureDirectory();
+        $handle = fopen($this->path('session.lock'), 'c');
+
+        if ($handle === false) {
+            return null;
+        }
+
+        if (! flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+
+            return null;
+        }
+
+        return $handle;
     }
 
     private function path(string $file): string

@@ -69,6 +69,12 @@ return [
         'storage_path' => storage_path('app/private/telegram'),
 
         'timeout_seconds' => 300,
+
+        // A catalog export also opens every product's own page for its
+        // description, two unhurried clicks per product, so it gets longer.
+        // The scheduler's lock on `suppliers:scan --due` (routes/console.php)
+        // must outlast it.
+        'details_timeout_seconds' => 1800,
         'memory_mb' => 128,
         'interval_minutes' => 60,
         'jitter_minutes' => 5,

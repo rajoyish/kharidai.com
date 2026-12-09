@@ -6,6 +6,7 @@ use App\Enums\SupplierCatalogExportStatus;
 use App\Models\Supplier;
 use App\Models\SupplierCatalogExport;
 use App\Models\User;
+use App\Services\Telegram\Scanner\ScannerProcess;
 use App\Services\Telegram\Scanner\ScanSupplier;
 use Carbon\CarbonInterface;
 use Throwable;
@@ -31,9 +32,10 @@ class SupplierBatchExporter
 {
     /**
      * A running export older than this died with its process (the scanner
-     * itself is stopped after a few minutes) and can be asked for again.
+     * itself is stopped after telegram.scanner.details_timeout_seconds) and
+     * can be asked for again.
      */
-    public const STALE_AFTER_MINUTES = 15;
+    public const STALE_AFTER_MINUTES = 40;
 
     /**
      * How often the scheduler runs `suppliers:scan --due`, which takes a
@@ -134,10 +136,17 @@ class SupplierBatchExporter
     public function run(SupplierCatalogExport $export): void
     {
         try {
-            $outcome = $this->scanner->scan($export->supplier, dryRun: true);
+            $outcome = $this->scanner->scan($export->supplier, dryRun: true, withDetails: true);
         } catch (Throwable $exception) {
             report($exception);
             $outcome = ['ok' => false, 'error_code' => 'ERROR', 'error' => 'The scan failed unexpectedly. See the application log.', 'items' => []];
+        }
+
+        if ($outcome['error_code'] === ScannerProcess::BUSY) {
+            // Another run holds the scanner account: wait for the next tick.
+            $export->update(['status' => SupplierCatalogExportStatus::Pending, 'started_at' => null]);
+
+            return;
         }
 
         if (! $outcome['ok']) {
@@ -180,8 +189,10 @@ class SupplierBatchExporter
      * Items the bot listed without a price cannot be bought or priced, so
      * they are left out of the file.
      *
-     * @param  list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>  $items
-     * @return list<array{key: string, name: string, cost_credits: string, in_stock: bool}>
+     * @template TItem of array{key: string, name: string, cost_credits: string|null, in_stock: bool}
+     *
+     * @param  list<TItem>  $items
+     * @return list<TItem>
      */
     public function priced(array $items): array
     {
@@ -191,9 +202,15 @@ class SupplierBatchExporter
     /**
      * The import file with a TODO in every field the agent must write. Keys
      * stay exactly as the scan read them: a later scan and the upload match
-     * items by key.
+     * items by key, and `name` stays as the listing shows it, or the next scan
+     * would see every item as renamed.
      *
-     * @param  list<array{key: string, name: string, cost_credits: string, in_stock: bool}>  $items
+     * `supplier_description` is the supplier's own product page, whole, for
+     * the agent to write the description, hidden description and guide from.
+     * Uploads ignore it. The full name from that page, when the recipe reads
+     * one, starts `product.title`: listings often cut names short.
+     *
+     * @param  list<array{key: string, name: string, cost_credits: string, in_stock: bool, supplier_title?: string|null, supplier_description?: string|null}>  $items
      * @return array{schema_version: int, full_catalog: bool, categories: list<array{name: string, type: string|null}>, items: list<array<string, mixed>>}
      */
     public function file(array $items, bool $isFullCatalog): array
@@ -212,8 +229,9 @@ class SupplierBatchExporter
                     'name' => $cleaned['name'],
                     'cost_credits' => $cleaned['cost_credits'],
                     'in_stock' => $cleaned['in_stock'],
+                    'supplier_description' => $cleaned['supplier_description'] ?? null,
                     'product' => [
-                        'title' => $cleaned['name'],
+                        'title' => $cleaned['supplier_title'] ?? $cleaned['name'],
                         'type' => 'digital',
                         'description' => ImportBatchSchema::DESCRIPTION_PLACEHOLDER,
                     ],

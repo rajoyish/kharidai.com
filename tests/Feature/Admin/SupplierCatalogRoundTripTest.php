@@ -8,6 +8,7 @@ use App\Models\SupplierCatalogExport;
 use App\Models\SupplierOffer;
 use App\Models\User;
 use App\Services\CatalogImport\ImportBatchSchema;
+use App\Services\CatalogImport\SupplierBatchExporter;
 use App\Services\Telegram\Scanner\ScannerSessionStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -92,11 +93,44 @@ it('exports a supplier catalog through the scheduler and downloads it with keys 
             'name' => 'Netflix Premium',
             'cost_credits' => '3.00000000',
             'in_stock' => true,
+            'supplier_description' => null,
             'product' => ['title' => 'Netflix Premium', 'type' => 'digital', 'description' => ImportBatchSchema::DESCRIPTION_PLACEHOLDER],
             'variant' => ['name' => 'Netflix Premium', 'details' => null, 'hidden_description' => null],
             'guide' => null,
         ]],
     ]);
+});
+
+it('exports each product page whole, with its full name, from a listing that cuts names short', function () {
+    $supplier = Supplier::factory()->create([
+        'name' => 'Example Shop',
+        'telegram_bot_username' => '@example_shop_bot',
+        'scan_recipe' => [
+            'details' => ['button' => 'pts$', 'back' => 'Back', 'pattern' => '📦\s*(?<name>[^\n]+).*?📝\s*(?:Description:)?\s*(?<description>.+?)\s*💵'],
+            'extract' => ['scope' => 'buttons', 'pattern' => '^(?<name>.+?)\s+—\s+(?<price>[\d.]+)\s*pts$', 'key' => 'button', 'key_pattern' => '^product:view:(\w+)'],
+        ],
+    ]);
+    $button = ['text' => 'Chatgpt plus 1 month full wa… — 6.5 pts', 'data' => base64_encode('product:view:abc123:0')];
+    Process::fake(['*' => Process::result(output: (string) json_encode([
+        'type' => 'result',
+        'messages' => [
+            ['id' => 1, 'text' => 'Products', 'buttons' => [[$button]], 'source_button' => null],
+            ['id' => 2, 'details' => true, 'buttons' => [], 'source_button' => $button, 'text' => "📦 Chatgpt plus 1 month full warranty\n\n📝  Description:\nChatGPT Plus 1 Month\nFormat: Email|Password|2FA\n\nLogin instructions 1️⃣ Go to chatgpt.com\n━━━━━━━━━━━━━━━━\n *PRODUCT NOTICE*\nNo warranty for customer errors.\n\n💵 Price: 6.5 USDT\n📊 Available: 2 units"],
+        ],
+        'truncated' => false,
+    ]))]);
+    SupplierCatalogExport::factory()->for($supplier)->create();
+
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    Process::assertRan(fn ($process) => json_decode((string) $process->input, true)['with_details'] === true
+        && $process->timeout === config('telegram.scanner.details_timeout_seconds'));
+    $response = $this->actingAs($this->admin)->get(route('admin.imports.exports.download', SupplierCatalogExport::query()->sole()));
+    $item = json_decode($response->streamedContent(), true)['items'][0];
+    expect($item['key'])->toBe('btn:abc123')
+        ->and($item['name'])->toBe('Chatgpt plus 1 month full wa…')
+        ->and($item['product']['title'])->toBe('Chatgpt plus 1 month full warranty')
+        ->and($item['supplier_description'])->toBe("ChatGPT Plus 1 Month\nFormat: Email|Password|2FA\n\nLogin instructions 1️⃣ Go to chatgpt.com\n━━━━━━━━━━━━━━━━\n*PRODUCT NOTICE*\nNo warranty for customer errors.");
 });
 
 it('times each export so the next one can show its progress, and says when it starts', function () {
@@ -191,7 +225,7 @@ it('refuses a second export while one is scanning, until that scan is stale', fu
         ->post(route('admin.imports.exports.store'), ['supplier_id' => $supplier->id])
         ->assertSessionHas('inertia.flash_data.toast.type', 'error');
 
-    $this->travel(16)->minutes();
+    $this->travel(SupplierBatchExporter::STALE_AFTER_MINUTES + 1)->minutes();
     $this->actingAs($this->admin)
         ->post(route('admin.imports.exports.store'), ['supplier_id' => $supplier->id])
         ->assertSessionHas('inertia.flash_data.toast.type', 'success');
@@ -295,4 +329,22 @@ it('keeps the round-trip tools to admins', function () {
     $this->actingAs($user)->get(route('admin.imports.exports.download', $export))->assertForbidden();
     $this->actingAs($user)->get(route('admin.imports.categories'))->assertForbidden();
     $this->actingAs($user)->post(route('admin.imports.check'), ['file' => jsonUpload([])])->assertForbidden();
+});
+
+it('puts an export back in the queue while another run holds the scanner account', function () {
+    $supplier = buttonKeyedSupplier();
+    supplierBotLists('Netflix Premium', '3', 'cHJvZHVjdDo0Mg==');
+    $export = SupplierCatalogExport::factory()->for($supplier)->create();
+    $held = app(ScannerSessionStore::class)->lock();
+
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    Process::assertNothingRan();
+    expect($export->refresh()->status)->toBe(SupplierCatalogExportStatus::Pending)
+        ->and($export->error)->toBeNull();
+
+    flock($held, LOCK_UN);
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    expect($export->refresh()->status)->toBe(SupplierCatalogExportStatus::Ready);
 });

@@ -78,3 +78,48 @@ it('reads a sold-out line without a price, and skips any other priceless line', 
         ['key' => 'name:spotify', 'name' => 'Spotify', 'cost_credits' => null, 'in_stock' => false],
     ]);
 });
+
+it('reads product pages into their items without taking prices from them', function () {
+    $recipe = [
+        'details' => ['button' => '.', 'pattern' => '^(?<name>[^\n]+).*?━+\s*(?<description>.+?)\s*(?:💬|$)'],
+        'extract' => ['pattern' => '^(?<name>.+?)\s+-\s+(?<price>[\d.]+)$'],
+    ];
+    $messages = [
+        ['text' => "Adobe Express 12… - 0.2\nCanva Pro - 1"],
+        ['details' => true, 'source_button' => ['text' => 'Adobe Express 12… - 0.2', 'data' => null], 'text' => "Adobe Express 12 Month\n━━━━\nNo payment method needed.\n  Pay with USDT - 9\n\n\n\nRedeem on your account.\n💬 Support"],
+    ];
+    $parser = app(RecipeParser::class);
+
+    $items = $parser->withDetails($recipe, $parser->parse($recipe, $messages), $messages);
+
+    expect($items)->toHaveCount(2)
+        ->and($items[0])->toMatchArray([
+            'key' => 'name:adobe express 12…',
+            'cost_credits' => '0.20000000',
+            'supplier_title' => 'Adobe Express 12 Month',
+            'supplier_description' => "No payment method needed.\nPay with credits - 9\n\nRedeem on your account.",
+        ])
+        ->and($items[1])->toMatchArray(['key' => 'name:canva pro', 'supplier_title' => null, 'supplier_description' => null]);
+});
+
+it('keeps a whole product page when the recipe has no details pattern', function () {
+    $recipe = ['details' => ['button' => '.'], 'extract' => ['scope' => 'buttons', 'pattern' => '^(?<name>.+) — (?<price>[\d.]+)$', 'key' => 'button']];
+    $button = ['text' => 'Netflix — 2', 'data' => 'cHJvZDox'];
+    $messages = [
+        ['text' => 'Shop', 'buttons' => [[$button]]],
+        ['details' => true, 'source_button' => $button, 'text' => "Netflix\n\nWorks on TV."],
+    ];
+    $parser = app(RecipeParser::class);
+
+    expect($parser->withDetails($recipe, $parser->parse($recipe, $messages), $messages)[0])
+        ->toMatchArray(['supplier_title' => null, 'supplier_description' => "Netflix\n\nWorks on TV."]);
+});
+
+it('refuses details without a button or with a broken pattern', function () {
+    $extract = ['pattern' => '(?<price>\d+)'];
+
+    expect(app(RecipeParser::class)->errors(['details' => ['back' => 'Back'], 'extract' => $extract]))
+        ->toBe(['"details" needs "button": the product buttons to open.'])
+        ->and(app(RecipeParser::class)->errors(['details' => ['button' => '.', 'pattern' => '('], 'extract' => $extract]))
+        ->toBe(['"details.pattern" is not a valid regular expression.']);
+});
