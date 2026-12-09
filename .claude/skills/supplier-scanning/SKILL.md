@@ -93,6 +93,22 @@ expired or banned session still switches scanning off.
   offer out of stock and keeps its last cost; an unknown one is ignored.
 - Listings read from buttons cannot be forwarded to the admin bot: Telegram
   drops those buttons from forwards.
+- Product descriptions live on each product's own page. Add
+  `"details": {"button": "…", "back": "…", "pattern": "…"}` to open them:
+  exports and `suppliers:explore` then keep each page whole as the item's
+  `supplier_description` (the export file field the agent writes the
+  description, hidden description and guide from), and a `(?<name>…)` in
+  `details.pattern` starts `product.title` with the uncut name. A
+  `(?<description>…)` narrows the text kept. Scheduled scans never open
+  product pages. Match only priced buttons: sold-out items are left out of
+  the file anyway.
+
+## Scanner session
+
+Each install (local, production) logs in with its own
+`telegram:scanner-login`. Telegram logs the account out when one session is
+used from two places at once, so a `session.enc` copied from another install
+is refused, and runs on one install take turns on a lock.
 - Sold-out items are never added to the catalog. A sold-out item that is not
   linked yet is left out of the review batch, and approval refuses to create
   a product or variant from one; it is raised again once a scan sees it back

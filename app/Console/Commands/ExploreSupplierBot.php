@@ -31,6 +31,12 @@ class ExploreSupplierBot extends Command
             return self::FAILURE;
         }
 
+        if (($reason = $sessions->foreignSessionReason()) !== null) {
+            $this->components->error($reason);
+
+            return self::FAILURE;
+        }
+
         $recipe = $supplier->scan_recipe ?? [];
 
         if (filled($this->option('recipe'))) {
@@ -54,7 +60,9 @@ class ExploreSupplierBot extends Command
                 'max_messages' => (int) config('telegram.scanner.max_messages'),
                 'reply_wait_ms' => (int) config('telegram.scanner.reply_wait_ms'),
             ],
-        ]);
+            // Product pages are what a recipe's `details` is written against.
+            'with_details' => true,
+        ], (int) config('telegram.scanner.details_timeout_seconds'));
 
         if (! $run['ok']) {
             $this->components->error("{$run['error_code']}: {$run['error']}");

@@ -7,9 +7,11 @@ use App\Models\ProductVariant;
 use App\Models\Supplier;
 use App\Models\SupplierOffer;
 use App\Models\User;
+use App\Services\Telegram\Scanner\ScannerProcess;
 use App\Services\Telegram\Scanner\ScannerSessionStore;
 use App\Services\Telegram\Scanner\ScanSupplier;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -286,4 +288,46 @@ it('takes nothing down when most of a verified supplier sells out in one scan', 
     expect(ProductVariant::query()->where('in_stock', false)->count())->toBe(0)
         ->and(SupplierOffer::query()->where('in_stock', true)->count())->toBe(0);
     Http::assertSent(fn ($request): bool => str_contains((string) $request['text'], 'sold out in one scan'));
+});
+
+it('never connects while another run holds the scanner account, and records nothing', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('Netflix - 2.50')]);
+    $held = app(ScannerSessionStore::class)->lock();
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    Process::assertNothingRan();
+    Http::assertNothingSent();
+    expect($outcome['error_code'])->toBe(ScannerProcess::BUSY)
+        ->and($supplier->refresh()->last_scan_error_code)->toBeNull()
+        ->and($supplier->next_scan_at)->toBeNull()
+        ->and(app(ScannerSessionStore::class)->disabledReason())->toBeNull();
+
+    flock($held, LOCK_UN);
+    expect(app(ScanSupplier::class)->scan($supplier)['ok'])->toBeTrue();
+});
+
+it('never uses a session copied from another install, and says to log this one in', function () {
+    $supplier = scannableSupplier();
+    fakeScanner([botSaid('Netflix - 2.50')]);
+    config(['app.url' => 'https://kharidai.com']);
+    app(ScannerSessionStore::class)->saveSession('production-session');
+    config(['app.url' => 'http://localhost:8000']);
+
+    $outcome = app(ScanSupplier::class)->scan($supplier);
+
+    Process::assertNothingRan();
+    expect($outcome['error_code'])->toBe('SCANNER_OFF')
+        ->and($outcome['error'])->toContain('another install (kharidai.com)')
+        ->and(app(ScannerSessionStore::class)->session())->toBeNull();
+});
+
+it('lets the install that first reads a session saved in the old format keep it', function () {
+    File::put($this->storagePath.'/session.enc', Crypt::encryptString('legacy-session'));
+
+    expect(app(ScannerSessionStore::class)->session())->toBe('legacy-session');
+
+    config(['app.url' => 'https://elsewhere.example']);
+    expect(app(ScannerSessionStore::class)->session())->toBeNull();
 });

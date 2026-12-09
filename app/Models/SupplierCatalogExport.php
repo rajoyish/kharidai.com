@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
  * @property CarbonImmutable|null $started_at
  * @property CarbonImmutable|null $finished_at
  * @property int|null $last_run_seconds
- * @property list<array{key: string, name: string, cost_credits: string, in_stock: bool}>|null $items
+ * @property list<array{key: string, name: string, cost_credits: string, in_stock: bool, supplier_title?: string|null, supplier_description?: string|null}>|null $items
  * @property bool $items_full_catalog
  * @property int $unpriced_count
  * @property CarbonImmutable|null $read_at

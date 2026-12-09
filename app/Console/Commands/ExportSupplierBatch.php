@@ -36,9 +36,10 @@ class ExportSupplierBatch extends Command
 
         if (filled($this->option('from'))) {
             $messages = json_decode((string) @file_get_contents((string) $this->option('from')), true);
-            $items = is_array($messages) ? $parser->parse((array) $supplier->scan_recipe, $messages) : [];
+            $recipe = (array) $supplier->scan_recipe;
+            $items = is_array($messages) ? $parser->withDetails($recipe, $parser->parse($recipe, $messages), $messages) : [];
         } else {
-            $outcome = $scanner->scan($supplier, dryRun: true);
+            $outcome = $scanner->scan($supplier, dryRun: true, withDetails: true);
 
             if (! $outcome['ok']) {
                 $this->components->error("{$outcome['error_code']}: {$outcome['error']}");

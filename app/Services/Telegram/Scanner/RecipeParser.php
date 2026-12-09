@@ -28,6 +28,19 @@ use App\Services\CatalogImport\CreditTextSanitizer;
  *
  * The same rules read scanned messages and messages forwarded to the admin
  * bot, so both stay in step.
+ *
+ * A recipe may also say how to open each product's own page, for exports:
+ *
+ *     "details": {
+ *       "button": "USDT|out of stock",          // the product buttons to open
+ *       "back": "Back to List",                // the button that returns to the listing
+ *       "pattern": "📦\\s*(?<name>[^\\n]+).*?📝\\s*(?:Description:)?\\s*(?<description>.+?)\\s*💵"
+ *     }
+ *
+ * `details.pattern` is optional and matches the whole page (dot matches new
+ * lines): `description` narrows the text kept, otherwise the whole page is;
+ * `name` gives the product's full name, which bots often cut short on
+ * buttons. Product pages never count as items: prices come from listings.
  */
 class RecipeParser
 {
@@ -55,7 +68,7 @@ class RecipeParser
         $items = [];
 
         foreach ($messages as $message) {
-            if (! is_array($message)) {
+            if (! is_array($message) || ($message['details'] ?? false) === true) {
                 continue;
             }
 
@@ -74,11 +87,10 @@ class RecipeParser
                 }
 
                 $name = $this->sanitizer->clean($name);
-                $buttonKey = $keyByButton ? $this->buttonKey($button, $keyPattern) : null;
-                $key = $buttonKey !== null ? 'btn:'.$buttonKey : 'name:'.$this->normalize($name);
+                $key = $this->itemKey($name, $keyByButton ? $this->buttonKey($button, $keyPattern) : null);
 
                 $items[$key] = [
-                    'key' => mb_substr($key, 0, 191),
+                    'key' => $key,
                     'name' => mb_substr($name, 0, 255),
                     'cost_credits' => $price === null ? null : WalletCredits::toDecimal((int) round($price * $creditsPerUnit * WalletCredits::SCALE)),
                     'in_stock' => ! $isOutOfStock,
@@ -87,6 +99,88 @@ class RecipeParser
         }
 
         return array_values($items);
+    }
+
+    /**
+     * Add what each item's own product page says, read by `recipe.details`:
+     * `supplier_title`, the full name, and `supplier_description`, the text
+     * as the supplier wrote it, coin names replaced. Pages are matched to
+     * items by the button that opened them, keyed as the item is; an item
+     * whose page was not read gets nulls.
+     *
+     * @param  array<string, mixed>  $recipe
+     * @param  list<array{key: string, name: string, cost_credits: string|null, in_stock: bool}>  $items
+     * @param  array<array-key, mixed>  $messages
+     * @return list<array{key: string, name: string, cost_credits: string|null, in_stock: bool, supplier_title: string|null, supplier_description: string|null}>
+     */
+    public function withDetails(array $recipe, array $items, array $messages): array
+    {
+        $pages = $this->errors($recipe) === [] ? $this->detailPages($recipe, $messages) : [];
+
+        return array_map(fn (array $item): array => [
+            ...$item,
+            'supplier_title' => $pages[$item['key']]['title'] ?? null,
+            'supplier_description' => $pages[$item['key']]['description'] ?? null,
+        ], $items);
+    }
+
+    /**
+     * @param  array<string, mixed>  $recipe
+     * @param  array<array-key, mixed>  $messages
+     * @return array<string, array{title: string|null, description: string|null}>
+     */
+    private function detailPages(array $recipe, array $messages): array
+    {
+        $extract = $recipe['extract'];
+        $listingPattern = $this->compile((string) $extract['pattern'], false);
+        $keyPattern = filled($extract['key_pattern'] ?? null) ? $this->compile((string) $extract['key_pattern'], false) : null;
+        $keyByButton = ($extract['key'] ?? 'name') === 'button';
+        $pagePattern = filled($recipe['details']['pattern'] ?? null) ? $this->compile((string) $recipe['details']['pattern'], true) : null;
+
+        $pages = [];
+
+        foreach ($messages as $message) {
+            if (! is_array($message) || ($message['details'] ?? false) !== true || ! is_array($message['source_button'] ?? null)) {
+                continue;
+            }
+
+            $button = $message['source_button'];
+            $label = trim((string) ($button['text'] ?? ''));
+            $name = preg_match($listingPattern, $label, $match) === 1 && trim((string) ($match['name'] ?? '')) !== '' ? trim($match['name']) : $label;
+            $key = $this->itemKey($this->sanitizer->clean($name), $keyByButton ? $this->buttonKey($button, $keyPattern) : null);
+
+            $text = $this->tidy((string) ($message['text'] ?? ''));
+            $match = [];
+
+            if ($pagePattern !== null) {
+                preg_match($pagePattern, $text, $match);
+            }
+
+            $title = $this->tidy((string) ($match['name'] ?? ''));
+            $description = $this->tidy((string) ($match['description'] ?? $text));
+
+            $pages[$key] = [
+                'title' => $title === '' ? null : mb_substr($this->sanitizer->clean($title), 0, 255),
+                'description' => $description === '' ? null : $this->sanitizer->clean($description),
+            ];
+        }
+
+        return $pages;
+    }
+
+    /**
+     * Trim each line and drop runs of blank lines, keeping the paragraphs.
+     */
+    private function tidy(string $text): string
+    {
+        $lines = array_map(trim(...), preg_split('/\R/u', $text) ?: []);
+
+        return trim(preg_replace('/\n{3,}/', "\n\n", implode("\n", $lines)) ?? '');
+    }
+
+    private function itemKey(string $name, ?string $buttonKey): string
+    {
+        return mb_substr($buttonKey !== null ? 'btn:'.$buttonKey : 'name:'.$this->normalize($name), 0, 191);
     }
 
     /**
@@ -116,6 +210,20 @@ class RecipeParser
 
         if (! str_contains($extract['pattern'], '(?<price>')) {
             $errors[] = 'The pattern needs a (?<price>...) group.';
+        }
+
+        if (array_key_exists('details', $recipe)) {
+            $details = $recipe['details'];
+
+            if (! is_array($details) || ! is_string($details['button'] ?? null) || $details['button'] === '') {
+                $errors[] = '"details" needs "button": the product buttons to open.';
+            } else {
+                foreach (['button', 'back', 'pattern'] as $field) {
+                    if (isset($details[$field]) && (! is_string($details[$field]) || @preg_match($this->compile($details[$field], false), '') === false)) {
+                        $errors[] = "\"details.{$field}\" is not a valid regular expression.";
+                    }
+                }
+            }
         }
 
         if (isset($recipe['credits_per_unit']) && (! is_numeric($recipe['credits_per_unit']) || (float) $recipe['credits_per_unit'] <= 0)) {
