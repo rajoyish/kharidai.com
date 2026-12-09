@@ -37,5 +37,12 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="TELEGRAM_BOT_ENABLED" value="false"/>
+        <env name="TELEGRAM_BOT_TOKEN" value="test-token"/>
+        <env name="TELEGRAM_API_URL" value="https://telegram.invalid"/>
+        <env name="TELEGRAM_ADMIN_TELEGRAM_ID" value=""/>
+        <env name="TELEGRAM_ADMIN_WEBSITE_USER_ID" value=""/>
+        <env name="TELEGRAM_API_ID" value=""/>
+        <env name="TELEGRAM_API_HASH" value=""/>
     </php>
 </phpunit>

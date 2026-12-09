@@ -18,6 +18,7 @@ use App\Services\Telegram\AdminBot\CatalogAlerts;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\LazyLoadingViolationException;
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,38 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->registerQuotaAwareMailManager();
+        $this->passEnvironmentToServe();
+    }
+
+    /**
+     * Let `artisan serve` hand PHP's ini location and temp folder on to its
+     * worker.
+     *
+     * The worker is a fresh `php -S` that receives only the environment
+     * variables ServeCommand lists. Herd's are on that list; these are not:
+     *
+     * - PHPRC and PHP_INI_SCAN_DIR, which Flock's php uses to load its
+     *   extensions. Without them the worker runs with no extensions at all, and
+     *   the first request dies loading config/backup.php (`Class "ZipArchive"
+     *   not found`).
+     * - TEMP and TMP, where PHP on Windows puts uploaded files. Without them it
+     *   falls back to the Windows folder, which it cannot write, so every
+     *   upload is dropped ("unable to create a temporary file") and the backup
+     *   import answers 422.
+     */
+    protected function passEnvironmentToServe(): void
+    {
+        if (! $this->app->runningInConsole()) {
+            return;
+        }
+
+        ServeCommand::$passthroughVariables = array_values(array_unique([
+            ...ServeCommand::$passthroughVariables,
+            'PHPRC',
+            'PHP_INI_SCAN_DIR',
+            'TEMP',
+            'TMP',
+        ]));
     }
 
     /**
