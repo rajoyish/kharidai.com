@@ -31,3 +31,4 @@ When triggered, follow this exact workflow:
 - **Subject**: Must be under 60 characters and in the imperative mood (e.g., "add eSewa QR", not "added eSewa QR").
 - **Body bullets**: Mandatory if the code change spans multiple files or complex logic.
 - **NEVER** include a Co-Authored-By trailer.
+- **NEVER** name a supplier or its bot (display name, bot username, handle) in the commit message, branch name, PR title or PR body. Say "a supplier" or "a supplier bot" instead.
