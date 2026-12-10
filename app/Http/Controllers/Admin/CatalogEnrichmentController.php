@@ -2,15 +2,21 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\CatalogEnrichmentStatus;
+use App\Enums\ImportBatchStatus;
+use App\Enums\ImportItemStatus;
 use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Controller;
 use App\Models\CatalogEnrichment;
+use App\Models\ImportBatchItem;
 use App\Models\Supplier;
 use App\Models\SupplierCatalogExport;
 use App\Services\CatalogImport\CatalogEnricher;
 use App\Services\CatalogImport\SupplierBatchExporter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -33,19 +39,54 @@ class CatalogEnrichmentController extends Controller
     private const RUNS_SHOWN = 8;
 
     /**
-     * The latest enrichment runs, for the Imports page.
+     * The latest enrichment runs that still need the admin, for the Imports
+     * page. A finished run whose review is over is left out: one whose batch
+     * was applied or rejected, a run of a scan's new items once none of them
+     * waits for review any more, and a run of the export that a newer one
+     * replaced.
      *
      * @return array<int, array<string, mixed>>
      */
     public static function summaries(): array
     {
         $exportsReadAt = SupplierCatalogExport::query()->pluck('read_at', 'supplier_id');
+        $latestExportRunAt = CatalogEnrichment::query()
+            ->whereNull('items')
+            ->where('status', CatalogEnrichmentStatus::Ready)
+            ->groupBy('supplier_id')
+            ->selectRaw('supplier_id, max(finished_at) as finished_at')
+            ->pluck('finished_at', 'supplier_id');
+        $waitingKeys = ImportBatchItem::query()
+            ->join('import_batches', 'import_batches.id', '=', 'import_batch_items.import_batch_id')
+            ->where('import_batches.status', ImportBatchStatus::Pending)
+            ->where('import_batch_items.status', ImportItemStatus::Pending)
+            ->get(['import_batches.supplier_id', 'import_batch_items.supplier_item_key'])
+            ->groupBy('supplier_id')
+            ->map(fn (Collection $items): Collection => $items->pluck('supplier_item_key')->flip());
 
         return CatalogEnrichment::query()
             ->with(['supplier:id,name', 'requester:id,name'])
+            ->whereNot(fn (Builder $query) => $query
+                ->where('status', CatalogEnrichmentStatus::Ready)
+                ->whereHas('importBatch', fn (Builder $batch) => $batch->where('status', '!=', ImportBatchStatus::Pending)))
             ->latest('updated_at')
-            ->limit(self::RUNS_SHOWN)
             ->get()
+            ->reject(function (CatalogEnrichment $enrichment) use ($latestExportRunAt, $waitingKeys): bool {
+                if ($enrichment->status !== CatalogEnrichmentStatus::Ready || $enrichment->import_batch_id !== null) {
+                    return false;
+                }
+
+                if ($enrichment->isOfExport()) {
+                    $latest = $latestExportRunAt[$enrichment->supplier_id] ?? null;
+
+                    return $latest !== null && $enrichment->finished_at?->lt($latest) === true;
+                }
+
+                $waiting = $waitingKeys[$enrichment->supplier_id] ?? collect();
+
+                return collect($enrichment->items)->every(fn (array $item): bool => ! $waiting->has($item['key'] ?? ''));
+            })
+            ->take(self::RUNS_SHOWN)
             ->map(fn (CatalogEnrichment $enrichment): array => [
                 'id' => $enrichment->id,
                 'supplier_id' => $enrichment->supplier_id,
@@ -80,6 +121,7 @@ class CatalogEnrichmentController extends Controller
                     'download_name' => $enrichment->downloadName(),
                 ] : null,
             ])
+            ->values()
             ->all();
     }
 
