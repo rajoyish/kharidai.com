@@ -4,6 +4,7 @@ use App\Ai\Agents\SupplierCatalogEnricher;
 use App\Enums\CatalogEnrichmentStatus;
 use App\Enums\CatalogEnrichmentTrigger;
 use App\Enums\ImportBatchSource;
+use App\Enums\ImportBatchStatus;
 use App\Enums\ImportItemDecision;
 use App\Models\CatalogEnrichment;
 use App\Models\ImportBatch;
@@ -435,6 +436,27 @@ it('waits before retrying items whose automatic run failed, unless the admin ask
         ->assertSessionHas('inertia.flash_data.toast.message', 'AI review queued for 1 supplier. Decisions appear in the waiting batches as each run finishes.');
 
     expect(CatalogEnrichment::query()->where('status', CatalogEnrichmentStatus::Pending)->sole()->trigger)->toBe(CatalogEnrichmentTrigger::Manual);
+});
+
+it('lists only enrichment runs whose review is not over', function () {
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
+    $file = ['schema_version' => 1, 'full_catalog' => true, 'categories' => [], 'items' => []];
+    $ready = fn (array $attributes = []): CatalogEnrichment => CatalogEnrichment::factory()->for($supplier)->ready($file)->create($attributes);
+
+    $applied = $ready(['import_batch_id' => ImportBatch::factory()->for($supplier)->create(['status' => ImportBatchStatus::Applied])->id]);
+    $rejected = $ready(['import_batch_id' => ImportBatch::factory()->for($supplier)->create(['status' => ImportBatchStatus::Rejected])->id]);
+    $inReview = $ready(['import_batch_id' => ImportBatch::factory()->for($supplier)->create()->id]);
+    $replaced = $ready(['finished_at' => now()->subHour()]);
+    $latestExport = $ready();
+    waitingItem($supplier, 'btn:2', 'NETFLIX 3M');
+    $scanWaiting = $ready(['trigger' => CatalogEnrichmentTrigger::NewItems, 'items' => [exportedItem('btn:2', 'NETFLIX 3M')]]);
+    $scanReviewed = $ready(['trigger' => CatalogEnrichmentTrigger::NewItems, 'items' => [exportedItem('btn:9', 'NETFLIX 12M')]]);
+    $running = CatalogEnrichment::factory()->for($supplier)->create(['status' => CatalogEnrichmentStatus::Running]);
+
+    $this->actingAs($this->admin)->get(route('admin.imports.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('enrichments', fn ($runs): bool => collect($runs)->pluck('id')->sort()->values()->all()
+            === collect([$inReview, $latestExport, $scanWaiting, $running])->pluck('id')->sort()->values()->all()));
 });
 
 it('leaves new items to the run of an export that is on its way', function () {
