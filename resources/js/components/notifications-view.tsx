@@ -1,7 +1,8 @@
-import { Form, Link, router } from '@inertiajs/react';
+import { Form, router } from '@inertiajs/react';
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import {
     AlertDialog,
@@ -278,38 +279,12 @@ export function NotificationsView({
                         </div>
                     )}
 
-                    {notifications.links.length > 3 && (
-                        <div className="mt-6 flex items-center justify-center border-t pt-4">
-                            <nav className="flex items-center gap-1">
-                                {notifications.links.map((link, i) =>
-                                    link.url ? (
-                                        <Link
-                                            key={i}
-                                            href={link.url}
-                                            preserveScroll
-                                            className={cn(
-                                                'rounded-md px-3 py-1 text-sm',
-                                                link.active
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'text-muted-foreground hover:bg-muted',
-                                            )}
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ) : (
-                                        <span
-                                            key={i}
-                                            className="px-3 py-1 text-sm text-muted-foreground opacity-50"
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ),
-                                )}
-                            </nav>
-                        </div>
-                    )}
+                    <PaginationLinks
+                        links={notifications.links}
+                        label="Notification pages"
+                        preserveState={false}
+                        className="mt-6 border-t pt-4"
+                    />
                 </div>
             </PagePanel>
         </>

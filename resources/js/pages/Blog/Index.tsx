@@ -3,6 +3,7 @@ import React from 'react';
 
 import { ImagePlaceholder } from '@/components/image-placeholder';
 import { OptimizedImage } from '@/components/optimized-image';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
 import { show as blogShow } from '@/routes/blog';
@@ -135,40 +136,13 @@ export default function BlogIndex({
                         </div>
                     )}
 
-                    {posts.links.length > 3 && (
-                        <nav
-                            aria-label="Blog pagination"
-                            className="mt-12 flex flex-wrap justify-center gap-2"
-                        >
-                            {posts.links.map((link) =>
-                                link.url ? (
-                                    <Link
-                                        key={link.label}
-                                        href={link.url}
-                                        aria-current={
-                                            link.active ? 'page' : undefined
-                                        }
-                                        className={
-                                            link.active
-                                                ? 'rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground'
-                                                : 'rounded-md border px-3 py-1.5 text-sm hover:bg-accent-surface'
-                                        }
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ) : (
-                                    <span
-                                        key={link.label}
-                                        className="rounded-md border px-3 py-1.5 text-sm text-muted-foreground opacity-50"
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ),
-                            )}
-                        </nav>
-                    )}
+                    <PaginationLinks
+                        links={posts.links}
+                        label="Blog pagination"
+                        preserveScroll={false}
+                        preserveState={false}
+                        className="mt-12 pt-0"
+                    />
                 </div>
             </main>
         </>

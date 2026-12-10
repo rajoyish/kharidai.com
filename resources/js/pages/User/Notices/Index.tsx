@@ -1,11 +1,10 @@
-import { Link } from '@inertiajs/react';
 import { Megaphone } from 'lucide-react';
 
 import { index as noticesIndex } from '@/actions/App/Http/Controllers/User/NoticeController';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import { home } from '@/routes';
 
 type NoticeRow = {
@@ -72,41 +71,13 @@ export default function NoticesIndex({
                             </article>
                         ))}
 
-                        {notices.links.length > 3 && (
-                            <nav
-                                className="flex flex-wrap items-center justify-center gap-1 pt-1"
-                                aria-label="Notice pages"
-                            >
-                                {notices.links.map((link, index) =>
-                                    link.url ? (
-                                        <Link
-                                            key={index}
-                                            href={link.url}
-                                            aria-current={
-                                                link.active ? 'page' : undefined
-                                            }
-                                            className={cn(
-                                                'rounded-md px-3 py-1 text-sm transition-colors',
-                                                link.active
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'text-muted-foreground hover:bg-muted',
-                                            )}
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ) : (
-                                        <span
-                                            key={index}
-                                            className="px-3 py-1 text-sm text-muted-foreground opacity-50"
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ),
-                                )}
-                            </nav>
-                        )}
+                        <PaginationLinks
+                            links={notices.links}
+                            label="Notice pages"
+                            preserveScroll={false}
+                            preserveState={false}
+                            className="pt-1"
+                        />
                     </div>
                 )}
             </PagePanel>

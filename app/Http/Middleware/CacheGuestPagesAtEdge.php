@@ -72,15 +72,17 @@ class CacheGuestPagesAtEdge
     }
 
     /**
-     * A response may only be shared when it was built for nobody in particular.
+     * Whether a request may produce an edge-cacheable guest response before the
+     * controller runs. Shared with `SecurityHeaders` so cached HTML never bakes
+     * in a per-request CSP nonce.
      */
-    private function isCacheable(Request $request, Response $response): bool
+    public static function mayCacheRequest(Request $request): bool
     {
         if (! config('edge-cache.enabled')) {
             return false;
         }
 
-        if (! $request->isMethod('GET') || $response->getStatusCode() !== 200) {
+        if (! $request->isMethod('GET')) {
             return false;
         }
 
@@ -107,5 +109,17 @@ class CacheGuestPagesAtEdge
         }
 
         return $request->routeIs(...self::CACHEABLE_ROUTES);
+    }
+
+    /**
+     * A response may only be shared when it was built for nobody in particular.
+     */
+    private function isCacheable(Request $request, Response $response): bool
+    {
+        if ($response->getStatusCode() !== 200) {
+            return false;
+        }
+
+        return self::mayCacheRequest($request);
     }
 }

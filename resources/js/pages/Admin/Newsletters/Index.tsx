@@ -16,6 +16,7 @@ import { EmailQuotaStats } from '@/components/email-quota-stats';
 import type { EmailQuotaSummary } from '@/components/email-quota-stats';
 import { NewsletterStatusBadge } from '@/components/newsletter-status-badge';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { Button } from '@/components/ui/button';
 import {
@@ -325,44 +326,15 @@ export default function NewslettersIndex({
                                 The list paginates at 15, so without this the
                                 sixteenth newsletter is unreachable.
                             */}
-                            {newsletters.links &&
-                                newsletters.links.length > 3 && (
-                                    <nav
-                                        className="flex flex-wrap items-center justify-center gap-1 pt-1"
-                                        aria-label="Newsletter pages"
-                                    >
-                                        {newsletters.links.map((link, index) =>
-                                            link.url ? (
-                                                <Link
-                                                    key={index}
-                                                    href={link.url}
-                                                    aria-current={
-                                                        link.active
-                                                            ? 'page'
-                                                            : undefined
-                                                    }
-                                                    className={cn(
-                                                        'rounded-md px-3 py-1 text-sm transition-colors',
-                                                        link.active
-                                                            ? 'bg-primary text-primary-foreground'
-                                                            : 'text-muted-foreground hover:bg-muted',
-                                                    )}
-                                                    dangerouslySetInnerHTML={{
-                                                        __html: link.label,
-                                                    }}
-                                                />
-                                            ) : (
-                                                <span
-                                                    key={index}
-                                                    className="px-3 py-1 text-sm text-muted-foreground opacity-50"
-                                                    dangerouslySetInnerHTML={{
-                                                        __html: link.label,
-                                                    }}
-                                                />
-                                            ),
-                                        )}
-                                    </nav>
-                                )}
+                            {newsletters.links && (
+                                <PaginationLinks
+                                    links={newsletters.links}
+                                    label="Newsletter pages"
+                                    preserveScroll={false}
+                                    preserveState={false}
+                                    className="pt-1"
+                                />
+                            )}
                         </section>
                     )}
                 </div>

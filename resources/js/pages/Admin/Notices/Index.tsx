@@ -1,4 +1,4 @@
-import { Link, router, useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { Megaphone } from 'lucide-react';
 import { useState } from 'react';
 
@@ -11,6 +11,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
 
 type NoticeRow = {
     id: number;
@@ -189,41 +189,13 @@ export default function NoticesIndex({
                             </article>
                         ))}
 
-                        {notices.links.length > 3 && (
-                            <nav
-                                className="flex flex-wrap items-center justify-center gap-1 pt-1"
-                                aria-label="Notice pages"
-                            >
-                                {notices.links.map((link, index) =>
-                                    link.url ? (
-                                        <Link
-                                            key={index}
-                                            href={link.url}
-                                            aria-current={
-                                                link.active ? 'page' : undefined
-                                            }
-                                            className={cn(
-                                                'rounded-md px-3 py-1 text-sm transition-colors',
-                                                link.active
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'text-muted-foreground hover:bg-muted',
-                                            )}
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ) : (
-                                        <span
-                                            key={index}
-                                            className="px-3 py-1 text-sm text-muted-foreground opacity-50"
-                                            dangerouslySetInnerHTML={{
-                                                __html: link.label,
-                                            }}
-                                        />
-                                    ),
-                                )}
-                            </nav>
-                        )}
+                        <PaginationLinks
+                            links={notices.links}
+                            label="Notice pages"
+                            preserveScroll={false}
+                            preserveState={false}
+                            className="pt-1"
+                        />
                     </div>
                 )}
             </PagePanel>
