@@ -23,3 +23,4 @@ When triggered, follow this workflow:
 - **Subject**: Must be under 60 characters.
 - **Body bullets**: Optional but highly encouraged.
 - **NEVER** include a Co-Authored-By trailer.
+- **NEVER** name a supplier or its bot (display name, bot username, handle) in the subject or body. Say "a supplier" or "a supplier bot" instead.

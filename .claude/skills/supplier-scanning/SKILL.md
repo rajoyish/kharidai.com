@@ -22,6 +22,9 @@ and approves. Seeders are not used for supplier data.
   buyers see, or in `guide` (created unpublished).
 - Never copy supplier secrets (bot username, credentials, recipe) into files,
   commits, issues or chat. They live encrypted on the supplier record.
+- Never name a supplier or its bot in commit messages, branch names, PR
+  titles or PR bodies, even when the fix came from that supplier. Say "a
+  supplier" or "a supplier bot".
 
 ## Commands
 
