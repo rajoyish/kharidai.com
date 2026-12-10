@@ -1,6 +1,7 @@
 import { useForm, router, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { formatShopTime } from '@/lib/dates';
 import type { PageProps } from '@/types';
@@ -17,6 +18,7 @@ export function SupportChat({ order, postUrl }: SupportChatProps) {
     });
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const messageInputId = useId();
     const [isLocalOnline, setIsLocalOnline] = useState(false);
     const [isGlobalAdminOnline, setIsGlobalAdminOnline] = useState(false);
 
@@ -181,14 +183,25 @@ export function SupportChat({ order, postUrl }: SupportChatProps) {
             </div>
             <form
                 onSubmit={handleSendMessage}
-                className="mt-auto flex flex-shrink-0 gap-2 border-t pt-4"
+                className="mt-auto flex flex-shrink-0 items-end gap-2 border-t pt-4"
             >
+                <Label htmlFor={messageInputId} className="sr-only">
+                    Message
+                </Label>
                 <Textarea
+                    id={messageInputId}
                     value={data.message}
                     onChange={(e) => setData('message', e.target.value)}
                     onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
+
+                            if (
+                                e.nativeEvent.isComposing ||
+                                e.keyCode === 229
+                            ) {
+                                return;
+                            }
 
                             if (!processing && data.message.trim()) {
                                 handleSendMessage();
@@ -196,7 +209,7 @@ export function SupportChat({ order, postUrl }: SupportChatProps) {
                         }
                     }}
                     placeholder="Type your message..."
-                    className="min-h-15 resize-none"
+                    className="field-sizing-content max-h-40 min-h-15 resize-y"
                 />
                 <Button
                     type="submit"

@@ -277,6 +277,10 @@ export default function OrderShow({ order }: { order: Order }) {
                                                 <img
                                                     src={`/storage/${item.product_variant.product.image}`}
                                                     alt=""
+                                                    width={64}
+                                                    height={64}
+                                                    loading="lazy"
+                                                    decoding="async"
                                                     className="h-full w-full object-cover"
                                                 />
                                             ) : (

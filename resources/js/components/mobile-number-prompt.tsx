@@ -1,5 +1,6 @@
 import { Form, router, usePage } from '@inertiajs/react';
 import { X } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import {
     dismiss as dismissMobileNumberPrompt,
@@ -9,6 +10,10 @@ import InputError from '@/components/input-error';
 import { MobileNumberInput } from '@/components/mobile-number-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import {
+    focusFirstInvalidField,
+    formatErrorAnnouncement,
+} from '@/lib/form-accessibility';
 import type { PageProps } from '@/types';
 
 /**
@@ -23,6 +28,8 @@ import type { PageProps } from '@/types';
  */
 export function MobileNumberPrompt() {
     const { requiresMobileNumber } = usePage<PageProps>().props;
+    const formRef = useRef<HTMLFormElement | null>(null);
+    const [errorAnnouncement, setErrorAnnouncement] = useState('');
 
     if (!requiresMobileNumber) {
         return null;
@@ -66,9 +73,34 @@ export function MobileNumberPrompt() {
                     {...updateMobileNumber.form()}
                     options={{ preserveScroll: true }}
                     className="mt-3"
+                    onStart={() => setErrorAnnouncement('')}
+                    onError={(validationErrors) => {
+                        setErrorAnnouncement(
+                            formatErrorAnnouncement(validationErrors),
+                        );
+                        requestAnimationFrame(() =>
+                            focusFirstInvalidField(
+                                formRef.current,
+                                validationErrors,
+                            ),
+                        );
+                    }}
                 >
                     {({ processing, errors }) => (
                         <>
+                            <div
+                                ref={(node) => {
+                                    formRef.current =
+                                        node?.closest('form') ?? null;
+                                }}
+                                role="status"
+                                aria-live="polite"
+                                aria-atomic="true"
+                                className="sr-only"
+                            >
+                                {errorAnnouncement}
+                            </div>
+
                             <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
                                 <div className="flex-1">
                                     <Label
@@ -82,7 +114,16 @@ export function MobileNumberPrompt() {
                                         id="prompt_mobile_number"
                                         name="mobile_number"
                                         autoComplete="tel"
+                                        inputMode="tel"
                                         required
+                                        aria-invalid={Boolean(
+                                            errors.mobile_number,
+                                        )}
+                                        aria-describedby={
+                                            errors.mobile_number
+                                                ? 'prompt_mobile_number-error'
+                                                : undefined
+                                        }
                                         placeholder="98XXXXXXXX or +1 555 123 4567"
                                     />
                                 </div>
@@ -96,6 +137,7 @@ export function MobileNumberPrompt() {
                             </div>
 
                             <InputError
+                                id="prompt_mobile_number-error"
                                 className="mt-2"
                                 message={errors.mobile_number}
                             />

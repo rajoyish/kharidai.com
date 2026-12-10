@@ -73,6 +73,8 @@ export function MobileNumberInput({
         <div className="relative">
             <Input
                 type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={displayValue}
                 onChange={handleChange}
                 className={className}

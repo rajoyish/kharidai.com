@@ -10,6 +10,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { ImagePlaceholder } from '@/components/image-placeholder';
 import { PagePanel } from '@/components/page-panel';
+import { PaginationLinks } from '@/components/pagination-links';
 import { SearchFilter } from '@/components/search-filter';
 import { SeoHead } from '@/components/seo-head';
 import { TruncatedText } from '@/components/truncated-text';
@@ -190,31 +191,14 @@ export default function PostsIndex({
                     </TableBody>
                 </Table>
 
-                {posts.links && posts.links.length > 3 && (
-                    <div className="flex items-center justify-center p-4">
-                        <nav className="flex items-center gap-1">
-                            {posts.links.map((link, i) =>
-                                link.url ? (
-                                    <Link
-                                        key={i}
-                                        href={link.url}
-                                        className={`rounded-md px-3 py-1 text-sm ${link.active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ) : (
-                                    <span
-                                        key={i}
-                                        className="px-3 py-1 text-sm text-muted-foreground opacity-50"
-                                        dangerouslySetInnerHTML={{
-                                            __html: link.label,
-                                        }}
-                                    />
-                                ),
-                            )}
-                        </nav>
-                    </div>
+                {posts.links && (
+                    <PaginationLinks
+                        links={posts.links}
+                        label="Post pages"
+                        preserveScroll={false}
+                        preserveState={false}
+                        className="p-4"
+                    />
                 )}
             </PagePanel>
 

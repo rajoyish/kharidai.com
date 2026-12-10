@@ -454,6 +454,9 @@ export default function Show({
                                 alt={product.image_alt ?? product.title}
                                 ariaLabel={`View main image for ${product.title}`}
                                 loading="eager"
+                                fetchPriority="high"
+                                width={1200}
+                                height={630}
                                 className="aspect-1200/630 w-full overflow-hidden rounded-lg border bg-muted"
                                 imageClassName="h-full w-full object-cover transition-opacity hover:opacity-90"
                                 onClick={(event) => {
@@ -749,6 +752,8 @@ export default function Show({
                                         src={imgSrc}
                                         alt={`${product.title} — image ${idx + 1} of ${galleryImages.length}`}
                                         ariaLabel={`View gallery image ${idx + 1} for ${product.title}`}
+                                        width={400}
+                                        height={400}
                                         className="aspect-square overflow-hidden rounded-md border-2 border-transparent transition-colors hover:border-primary/50"
                                         imageClassName="h-full w-full object-cover"
                                         onClick={(event) => {

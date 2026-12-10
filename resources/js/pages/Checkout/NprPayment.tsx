@@ -1,13 +1,20 @@
 import { useForm } from '@inertiajs/react';
 import { Upload } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+
 import { FloatingContactActions } from '@/components/floating-contact-actions';
+import InputError from '@/components/input-error';
 import { PaymentQrPanel } from '@/components/payment-qr-panel';
 import { SeoHead } from '@/components/seo-head';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatNpr } from '@/lib/currency';
+import {
+    focusFirstInvalidField,
+    formatErrorAnnouncement,
+} from '@/lib/form-accessibility';
 import { process as processNpr } from '@/routes/checkout/npr';
 
 type Order = {
@@ -23,12 +30,16 @@ type Order = {
 };
 
 export default function NprPayment({ order }: { order: Order }) {
+    const formRef = useRef<HTMLFormElement>(null);
+    const [errorAnnouncement, setErrorAnnouncement] = useState('');
+
     const { data, setData, post, processing, errors, progress } = useForm({
         receipt: null as File | null,
     });
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        setErrorAnnouncement('');
 
         if (!data.receipt) {
             toast.error('Please select a receipt image to upload');
@@ -38,6 +49,12 @@ export default function NprPayment({ order }: { order: Order }) {
 
         post(processNpr.url(order.uuid), {
             preserveScroll: true,
+            onError: (validationErrors) => {
+                setErrorAnnouncement(formatErrorAnnouncement(validationErrors));
+                requestAnimationFrame(() =>
+                    focusFirstInvalidField(formRef.current, validationErrors),
+                );
+            },
         });
     };
 
@@ -68,20 +85,44 @@ export default function NprPayment({ order }: { order: Order }) {
                         )}
                     </PaymentQrPanel>
 
-                    <form onSubmit={handleSubmit} className="space-y-6">
+                    <form
+                        ref={formRef}
+                        onSubmit={handleSubmit}
+                        className="space-y-6"
+                    >
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className="sr-only"
+                        >
+                            {errorAnnouncement}
+                        </div>
+
                         <div className="space-y-2">
                             <Label htmlFor="receipt" className="font-semibold">
                                 Upload Payment Receipt
                             </Label>
-                            <p className="mb-4 text-sm text-muted-foreground">
+                            <p
+                                id="receipt-hint"
+                                className="mb-4 text-sm text-muted-foreground"
+                            >
                                 After successful payment, please upload a
                                 screenshot of your payment receipt.
                             </p>
                             <div className="flex items-center gap-4">
                                 <Input
                                     id="receipt"
+                                    name="receipt"
                                     type="file"
                                     accept="image/*"
+                                    required
+                                    aria-invalid={Boolean(errors.receipt)}
+                                    aria-describedby={
+                                        errors.receipt
+                                            ? 'receipt-hint receipt-error'
+                                            : 'receipt-hint'
+                                    }
                                     onChange={(e) =>
                                         setData(
                                             'receipt',
@@ -93,11 +134,11 @@ export default function NprPayment({ order }: { order: Order }) {
                                     className="cursor-pointer"
                                 />
                             </div>
-                            {errors.receipt && (
-                                <div className="mt-1 text-sm text-destructive">
-                                    {errors.receipt}
-                                </div>
-                            )}
+                            <InputError
+                                id="receipt-error"
+                                className="mt-1"
+                                message={errors.receipt}
+                            />
                         </div>
 
                         {progress && (

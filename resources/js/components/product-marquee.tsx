@@ -96,7 +96,7 @@ export function ProductMarquee({
 
     const rows: MarqueeRow[] = [
         { products: repeatToFill(products), sign: 1 },
-        { products: repeatToFill([...products].reverse()), sign: -1 },
+        { products: repeatToFill(products.toReversed()), sign: -1 },
     ];
 
     useEffect(() => {

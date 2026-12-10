@@ -63,7 +63,7 @@ export function PriceHistoryChart({ prices, purchases }: Props) {
     }, []);
 
     const chart = useMemo(() => {
-        const sorted = [...prices].sort(
+        const sorted = prices.toSorted(
             (a, b) => Date.parse(a.at) - Date.parse(b.at),
         );
         const purchaseDots = purchases.map((purchase) => ({

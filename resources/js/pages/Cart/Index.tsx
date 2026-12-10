@@ -221,6 +221,10 @@ export default function CartIndex({
                                                         item.product_variant
                                                             .product.title
                                                     }
+                                                    width={96}
+                                                    height={96}
+                                                    loading="lazy"
+                                                    decoding="async"
                                                     className="h-full w-full object-cover"
                                                 />
                                             ) : (

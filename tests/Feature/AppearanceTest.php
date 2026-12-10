@@ -53,6 +53,24 @@ it('defers to prefers-color-scheme when the appearance cookie says system', func
     $response->assertSee('prefers-color-scheme: dark', false);
 });
 
+/**
+ * The browser UI colour (mobile address bar) must match the page: an explicit
+ * choice overrides the OS, so both scheme-scoped tags carry that theme's colour.
+ */
+it('renders theme-color tags that match the chosen appearance', function (string $appearance, string $lightSchemeColor, string $darkSchemeColor) {
+    $response = $this->withUnencryptedCookie('appearance', $appearance)
+        ->get(route('home'));
+
+    $response->assertOk();
+
+    $response->assertSee('<meta name="theme-color" media="(prefers-color-scheme: light)" content="'.$lightSchemeColor.'">', false);
+    $response->assertSee('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="'.$darkSchemeColor.'">', false);
+})->with([
+    'system follows the OS' => ['system', '#f9fafb', '#0b0d10'],
+    'light everywhere' => ['light', '#f9fafb', '#f9fafb'],
+    'dark everywhere' => ['dark', '#0b0d10', '#0b0d10'],
+]);
+
 it('treats a visitor with no appearance cookie as system', function () {
     $response = $this->get(route('home'));
 

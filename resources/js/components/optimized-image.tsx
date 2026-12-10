@@ -26,6 +26,7 @@ export function OptimizedImage({
             height={height}
             loading={priority ? 'eager' : 'lazy'}
             decoding={priority ? 'sync' : 'async'}
+            fetchPriority={priority ? 'high' : undefined}
             className={cn('object-cover', className)}
             {...props}
         />

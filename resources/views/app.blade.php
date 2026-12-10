@@ -3,6 +3,15 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light dark">
+        {{-- Browser UI colour (mobile address bar, PWA title bar). The pair follows
+             the OS for "system"; an explicit choice points both at that theme so the
+             chrome matches the page whatever the OS says. These hex values are the
+             sRGB form of `--background` in app.css, and `applyTheme` in
+             use-appearance.tsx keeps them in step after a toggle. --}}
+        @php($themeColors = ['light' => '#f9fafb', 'dark' => '#0b0d10'])
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="{{ ($appearance ?? 'system') === 'dark' ? $themeColors['dark'] : $themeColors['light'] }}">
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="{{ ($appearance ?? 'system') === 'light' ? $themeColors['light'] : $themeColors['dark'] }}">
 
         {{-- Analytics. Production only, so local and test traffic stays out of the
              property.
@@ -13,8 +22,9 @@
              paint is the difference the shopper actually feels. The queue shims are
              defined immediately, so `gtag()` and `fbq()` are callable from the moment
              the page runs and every call still lands once the real script arrives. --}}
+        @php($cspNonce = request()->attributes->get('csp_nonce'))
         @production
-        <script>
+        <script @if($cspNonce) nonce="{{ $cspNonce }}" @endif>
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
@@ -116,7 +126,7 @@
         @endif
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
-        <script>
+        <script @if($cspNonce) nonce="{{ $cspNonce }}" @endif>
             (function() {
                 const appearance = '{{ $appearance ?? "system" }}';
 
@@ -150,7 +160,7 @@
         <meta name="apple-mobile-web-app-title" content="Kharidai" />
         <link rel="manifest" href="/site.webmanifest" />
 
-        <script>
+        <script @if($cspNonce) nonce="{{ $cspNonce }}" @endif>
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
                     navigator.serviceWorker.register('/sw.js');
@@ -174,7 +184,7 @@
         @php($echoConfig = config('broadcasting.connections.pusher.frontend'))
 
         @if(filled($echoConfig['key'] ?? null))
-        <script>
+        <script @if($cspNonce) nonce="{{ $cspNonce }}" @endif>
             window.EchoConfig = @js($echoConfig);
         </script>
         @endif

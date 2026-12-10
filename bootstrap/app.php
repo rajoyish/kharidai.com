@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\Security\CspReportController;
 use App\Http\Controllers\Telegram\TelegramWebhookController;
 use App\Http\Middleware\CacheGuestPagesAtEdge;
 use App\Http\Middleware\EnsureUserIsNotBanned;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\IsAdmin;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\UpdateLastActiveAt;
 use App\Http\Middleware\VerifyTelegramWebhook;
 use Illuminate\Foundation\Application;
@@ -27,6 +29,12 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::post('telegram/webhook/{pathToken}', TelegramWebhookController::class)
                 ->middleware(['throttle:120,1', VerifyTelegramWebhook::class])
                 ->name('telegram.webhook');
+
+            // Reporting API browsers send violation batches without cookies or
+            // CSRF tokens; keep it outside `web` and rate-limited.
+            Route::post('security/csp-report', CspReportController::class)
+                ->middleware('throttle:60,1')
+                ->name('security.csp-report');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -37,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(append: [
+            SecurityHeaders::class,
             HandleAppearance::class,
             // On every page, not only signed-in routes: a member banned mid-session
             // would otherwise keep reading members-only product details.
