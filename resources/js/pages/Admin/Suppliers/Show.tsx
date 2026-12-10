@@ -39,12 +39,44 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { formatNpr } from '@/lib/currency';
+import { formatShopDayTime } from '@/lib/dates';
 import {
     formatCredits,
     formatPercent,
     formatRate,
     formatSignedPercent,
 } from '@/lib/wallet-credits';
+
+/**
+ * What the supplier's own bot last said about the wallet, under the ledger
+ * balance: a match, or how far the ledger is off and what that usually means.
+ */
+function botWalletHint(
+    botWallet: SupplierSummary['bot_wallet'],
+    isVerified: boolean,
+): string | undefined {
+    if (!botWallet) {
+        return isVerified
+            ? "Forward the bot's wallet message to the admin bot to check this."
+            : undefined;
+    }
+
+    const when = botWallet.synced_at
+        ? formatShopDayTime(botWallet.synced_at)
+        : 'unknown time';
+    const bot = `Bot showed ${formatCredits(botWallet.balance_credits)} on ${when}`;
+    const difference = Number(botWallet.difference_credits);
+
+    if (difference === 0) {
+        return `${bot}: matches.`;
+    }
+
+    const amount = formatCredits(String(Math.abs(difference)));
+
+    return difference > 0
+        ? `${bot}: ${amount} more than here. Add the missing top-up.`
+        : `${bot}: ${amount} less than here. Add the missing purchases.`;
+}
 
 export default function SupplierShow({
     supplier,
@@ -126,6 +158,18 @@ export default function SupplierShow({
                         <Stat
                             label="Balance"
                             value={`${formatCredits(supplier.balance_credits)} credits`}
+                            hint={botWalletHint(
+                                supplier.bot_wallet,
+                                automation.is_verified,
+                            )}
+                            hintTone={
+                                supplier.bot_wallet &&
+                                Number(
+                                    supplier.bot_wallet.difference_credits,
+                                ) !== 0
+                                    ? 'warning'
+                                    : 'muted'
+                            }
                         />
                         <Stat
                             label="Worth"

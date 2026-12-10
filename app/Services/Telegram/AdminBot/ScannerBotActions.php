@@ -2,9 +2,11 @@
 
 namespace App\Services\Telegram\AdminBot;
 
+use App\Casts\WalletCredits;
 use App\Enums\ImportBatchSource;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Procurement\BotWalletCheck;
 use App\Services\Telegram\Scanner\ApplyScanObservations;
 use App\Services\Telegram\Scanner\RecipeParser;
 use App\Services\Telegram\Scanner\ScanSupplier;
@@ -21,6 +23,7 @@ class ScannerBotActions
         private readonly ScanSupplier $scanner,
         private readonly RecipeParser $parser,
         private readonly ApplyScanObservations $observations,
+        private readonly BotWalletCheck $walletCheck,
     ) {}
 
     public function status(): BotReply
@@ -85,10 +88,12 @@ class ScannerBotActions
     }
 
     /**
-     * Read prices and stock from a message forwarded from a supplier's bot.
+     * Read prices and stock, and the wallet balance, from a message forwarded
+     * from a supplier's bot.
      *
      * Only what the message shows is recorded: a forwarded message is never
-     * the whole catalog, so nothing is marked missing.
+     * the whole catalog, so nothing is marked missing. A wallet balance is
+     * kept to check the ledger against, never to change it.
      *
      * @param  array<string, mixed>  $message
      */
@@ -113,23 +118,66 @@ class ScannerBotActions
             return BotReply::text('📭 '.e($supplier->name).' has no scan recipe, so its messages cannot be read yet.');
         }
 
+        $recipe = (array) $supplier->scan_recipe;
         $text = (string) ($message['text'] ?? $message['caption'] ?? '');
-        $items = $this->parser->parse((array) $supplier->scan_recipe, [['text' => $text, 'source_button' => null]]);
+        $walletCredits = $this->parser->walletBalance($recipe, $text);
+        $items = $this->parser->parse($recipe, [['text' => $text, 'source_button' => null]]);
 
-        if ($items === []) {
-            return BotReply::text('🤷 No prices found in that message with '.e($supplier->name).'\'s recipe.');
+        if ($items === [] && $walletCredits === null) {
+            return BotReply::text('🤷 No prices or wallet balance found in that message with '.e($supplier->name).'\'s recipe.');
         }
 
-        $applied = $this->observations->apply($supplier, $items, false, ImportBatchSource::Forward, $admin);
+        $lines = [];
+        $keyboard = [];
 
-        $summary = '📨 <b>'.e($supplier->name).'</b>: read '.count($items).' item(s), '.$applied['updated'].' price or stock change(s) applied.';
+        if ($walletCredits !== null) {
+            $lines[] = $this->walletSummary($supplier, $walletCredits);
 
-        if ($applied['batch'] !== null) {
-            $summary .= "\n📥 Import batch #{$applied['batch']->id} has items to review.";
-
-            return new BotReply($summary, [[$this->callbacks->button('📦 Review batch', 'batch.show', ['id' => $applied['batch']->id])]]);
+            if ($supplier->is_verified) {
+                $keyboard[] = [Keyboard::link('💳 Open supplier', route('admin.suppliers.show', $supplier))];
+            }
         }
 
-        return BotReply::text($summary);
+        if ($items !== []) {
+            $applied = $this->observations->apply($supplier, $items, false, ImportBatchSource::Forward, $admin);
+            $lines[] = '📨 <b>'.e($supplier->name).'</b>: read '.count($items).' item(s), '.$applied['updated'].' price or stock change(s) applied.';
+
+            if ($applied['batch'] !== null) {
+                $lines[] = "📥 Import batch #{$applied['batch']->id} has items to review.";
+                $keyboard[] = [$this->callbacks->button('📦 Review batch', 'batch.show', ['id' => $applied['batch']->id])];
+            }
+        }
+
+        return new BotReply(implode("\n\n", $lines), $keyboard);
+    }
+
+    /**
+     * Record the wallet balance the supplier's bot showed and say how it
+     * compares with the ledger. Only verified suppliers are checked; the
+     * ledger itself is never changed here.
+     */
+    private function walletSummary(Supplier $supplier, string $walletCredits): string
+    {
+        $name = '<b>'.e($supplier->name).'</b>';
+
+        if (! $supplier->is_verified) {
+            return '💳 '.$name.' is not a verified supplier, so its wallet balance was not recorded. Mark it verified on the supplier page to check its wallet.';
+        }
+
+        $check = $this->walletCheck->record($supplier, $walletCredits);
+        $bot = $this->credits($check['bot_units']);
+        $ledger = $this->credits($check['ledger_units']);
+        $difference = $this->credits(abs($check['difference_units']));
+
+        return match (true) {
+            $check['difference_units'] === 0 => "✅ {$name} wallet synced: the bot shows {$bot} credits, the same as the ledger.",
+            $check['difference_units'] > 0 => "⚠️ {$name} wallet synced: the bot shows {$bot} credits but the ledger has {$ledger}. The bot has {$difference} more: a top-up the ledger has not recorded yet. Add it on the supplier page.",
+            default => "⚠️ {$name} wallet synced: the bot shows {$bot} credits but the ledger has {$ledger}. The bot has {$difference} less: spending the ledger has not recorded yet. Add the missing purchases on the supplier page.",
+        };
+    }
+
+    private function credits(int $units): string
+    {
+        return rtrim(rtrim(WalletCredits::toDecimal($units), '0'), '.');
     }
 }

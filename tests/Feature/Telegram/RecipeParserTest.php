@@ -123,3 +123,23 @@ it('refuses details without a button or with a broken pattern', function () {
         ->and(app(RecipeParser::class)->errors(['details' => ['button' => '.', 'pattern' => '('], 'extract' => $extract]))
         ->toBe(['"details.pattern" is not a valid regular expression.']);
 });
+
+it('reads a wallet balance with the default pattern, in credits', function () {
+    $parser = app(RecipeParser::class);
+    $recipe = ['extract' => ['pattern' => '(?<price>\d+)'], 'credits_per_unit' => '2'];
+
+    expect($parser->walletBalance($recipe, "💳 Wallet\n💰 Available balance: 0.18$"))->toBe('0.36000000')
+        ->and($parser->walletBalance($recipe, 'Current Balance: 1,250.50 USDT'))->toBe('2501.00000000')
+        ->and($parser->walletBalance($recipe, 'Netflix - 2.50'))->toBeNull();
+});
+
+it('reads a wallet balance with the recipe\'s own pattern', function () {
+    $recipe = ['extract' => ['pattern' => '(?<price>\d+)'], 'wallet' => ['pattern' => 'Credits left:\s*(?<balance>[\d.]+)']];
+
+    expect(app(RecipeParser::class)->walletBalance($recipe, 'Credits left: 4.5'))->toBe('4.50000000');
+});
+
+it('refuses a wallet pattern without a balance group', function () {
+    expect(app(RecipeParser::class)->errors(['extract' => ['pattern' => '(?<price>\d+)'], 'wallet' => ['pattern' => 'Balance: ([\d.]+)']]))
+        ->toBe(['"wallet.pattern" needs a (?<balance>...) group.']);
+});

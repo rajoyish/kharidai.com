@@ -43,6 +43,16 @@ export type SupplierSummary = {
     average_npr_per_credit: number | null;
     latest_npr_per_credit: number | null;
     latest_top_up_at: string | null;
+    /**
+     * The balance a verified supplier's own bot last showed, from a wallet
+     * message forwarded to the admin bot, against the ledger as it is now.
+     */
+    bot_wallet?: {
+        balance_credits: string;
+        synced_at: string | null;
+        /** Bot minus ledger: positive is an unrecorded top-up, negative unrecorded spending. */
+        difference_credits: string;
+    } | null;
 };
 
 /**

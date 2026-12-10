@@ -10,6 +10,7 @@ use App\Models\ProductVariant;
 use App\Models\Supplier;
 use App\Models\SupplierOffer;
 use App\Models\User;
+use App\Models\WalletTopUp;
 use App\Services\Telegram\AdminBot\AdminNotifier;
 use App\Services\Telegram\AdminBot\BotReply;
 use App\Services\Telegram\AdminBot\CallbackStore;
@@ -215,6 +216,60 @@ it('reads prices from a message forwarded from a supplier bot', function () {
     expect($offer->refresh()->cost_credits)->toBe('3.00000000')
         ->and($offer->missing_scan_count)->toBe(0)
         ->and(ImportBatch::query()->sole()->items()->count())->toBe(1);
+});
+
+/**
+ * A verified supplier whose ledger holds 1.39 credits, and its forwarded wallet message.
+ *
+ * @return array{0: Supplier, 1: WalletTopUp}
+ */
+function walletSupplier(bool $isVerified = true): array
+{
+    $supplier = Supplier::factory()->create([
+        'is_verified' => $isVerified,
+        'telegram_bot_username' => '@example_shop_bot',
+        'scan_recipe' => ['extract' => ['scope' => 'buttons', 'pattern' => '^(?<name>.+?) - (?<price>[\d.]+)\$$']],
+    ]);
+    $topUp = WalletTopUp::factory()->for($supplier)->create(['credits_received' => '1.39', 'credits_remaining' => '1.39']);
+
+    return [$supplier, $topUp];
+}
+
+function forwardWallet(string $text): void
+{
+    test()->postJson(route('telegram.webhook', 'path-token'), botMessage([
+        'text' => $text,
+        'forward_origin' => ['type' => 'user', 'sender_user' => ['id' => 42, 'is_bot' => true, 'username' => 'example_shop_bot']],
+    ]), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret']);
+}
+
+it('records a forwarded wallet balance and says how far the ledger is off, without changing it', function () {
+    [$supplier, $topUp] = walletSupplier();
+
+    forwardWallet("💳 Wallet\n\n💰 Available balance: 0.18$\n\nRecent activity\n- 1.21$ — Purchase (EX-123)");
+
+    $supplier->refresh();
+    expect($supplier->bot_wallet_credits)->toBe('0.18000000')
+        ->and($supplier->bot_wallet_synced_at)->not->toBeNull()
+        ->and($topUp->refresh()->credits_remaining)->toBe('1.39000000')
+        ->and(sentTexts())->toBe(['⚠️ <b>'.e($supplier->name).'</b> wallet synced: the bot shows 0.18 credits but the ledger has 1.39. The bot has 1.21 less: spending the ledger has not recorded yet. Add the missing purchases on the supplier page.']);
+});
+
+it('confirms a forwarded wallet balance that matches the ledger', function () {
+    [$supplier] = walletSupplier();
+
+    forwardWallet("💰 Your Wallet\n\nCurrent Balance: 1.39 USDT");
+
+    expect(sentTexts())->toBe(['✅ <b>'.e($supplier->name).'</b> wallet synced: the bot shows 1.39 credits, the same as the ledger.']);
+});
+
+it('does not record the wallet of a supplier that is not verified', function () {
+    [$supplier] = walletSupplier(isVerified: false);
+
+    forwardWallet('Available balance: 0.18$');
+
+    expect($supplier->refresh()->bot_wallet_credits)->toBeNull()
+        ->and(sentTexts()[0])->toContain('is not a verified supplier');
 });
 
 it('refuses a forwarded message from a bot that is not a supplier', function () {
