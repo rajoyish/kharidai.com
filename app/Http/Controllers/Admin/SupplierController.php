@@ -152,6 +152,29 @@ class SupplierController extends Controller
             'average_npr_per_credit' => $wallet['average_npr_per_credit'] === null ? null : round($wallet['average_npr_per_credit'], 6),
             'latest_npr_per_credit' => $wallet['latest_npr_per_credit'] === null ? null : round($wallet['latest_npr_per_credit'], 6),
             'latest_top_up_at' => $supplier->latestTopUp?->topped_up_at->toDateString(),
+            'bot_wallet' => self::botWallet($supplier, $wallet['balance_units']),
+        ];
+    }
+
+    /**
+     * The balance the supplier's own bot last showed, from a forwarded wallet
+     * message, against the ledger as it stands now. Null until a verified
+     * supplier's wallet message is forwarded to the admin bot.
+     *
+     * @return array{balance_credits: string, synced_at: string|null, difference_credits: string}|null
+     */
+    private static function botWallet(Supplier $supplier, int $ledgerUnits): ?array
+    {
+        if (! $supplier->is_verified || $supplier->bot_wallet_credits === null) {
+            return null;
+        }
+
+        $botUnits = WalletCredits::toUnits($supplier->bot_wallet_credits);
+
+        return [
+            'balance_credits' => WalletCredits::toDecimal($botUnits),
+            'synced_at' => $supplier->bot_wallet_synced_at?->toIso8601String(),
+            'difference_credits' => WalletCredits::toDecimal($botUnits - $ledgerUnits),
         ];
     }
 

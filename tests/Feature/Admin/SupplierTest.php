@@ -254,6 +254,23 @@ it('shows a supplier with its wallet balance and average credit price', function
             ->has('topUps', 1));
 });
 
+it('shows the balance a verified supplier\'s bot last showed against the ledger as it is now', function () {
+    referenceTopUp($this->supplier);
+    $this->supplier->forceFill(['is_verified' => true, 'bot_wallet_credits' => '10', 'bot_wallet_synced_at' => now()])->save();
+
+    $this->actingAs($this->admin)
+        ->get(route('admin.suppliers.show', $this->supplier))
+        ->assertInertia(fn ($page) => $page
+            ->where('supplier.bot_wallet.balance_credits', '10.00000000')
+            ->where('supplier.bot_wallet.difference_credits', '1.90323706'));
+
+    $this->supplier->forceFill(['is_verified' => false])->save();
+
+    $this->actingAs($this->admin)
+        ->get(route('admin.suppliers.show', $this->supplier))
+        ->assertInertia(fn ($page) => $page->where('supplier.bot_wallet', null));
+});
+
 it('adds a supplier with where to buy and a contact', function () {
     $response = $this->actingAs($this->admin)->post(route('admin.suppliers.store'), [
         'name' => 'Example Reseller',

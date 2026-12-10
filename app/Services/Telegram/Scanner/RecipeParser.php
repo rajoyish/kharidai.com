@@ -41,10 +41,48 @@ use App\Services\CatalogImport\CreditTextSanitizer;
  * lines): `description` narrows the text kept, otherwise the whole page is;
  * `name` gives the product's full name, which bots often cut short on
  * buttons. Product pages never count as items: prices come from listings.
+ *
+ * A bot's wallet screen, forwarded to the admin bot, gives the wallet's
+ * balance. A default pattern reads labels such as "Available balance: 0.18$"
+ * and "Current Balance: 0.00 USDT"; a recipe whose bot words it differently
+ * gives its own, with a `balance` group:
+ *
+ *     "wallet": { "pattern": "Credits left:\\s*(?<balance>[\\d.,]+)" }
  */
 class RecipeParser
 {
+    /** Reads "Available balance: 0.18$", "Current Balance: 0.00 USDT" and the like. */
+    public const DEFAULT_WALLET_PATTERN = '\bbalance\b[^\d\n]{0,12}(?<balance>\d[\d,]*(?:\.\d+)?)';
+
     public function __construct(private readonly CreditTextSanitizer $sanitizer) {}
+
+    /**
+     * The wallet balance a message from the supplier's bot shows, in credits,
+     * or null when it shows none. The bot's amount is converted with
+     * `credits_per_unit`, exactly as prices are.
+     *
+     * @param  array<string, mixed>  $recipe
+     */
+    public function walletBalance(array $recipe, string $text): ?string
+    {
+        if ($this->errors($recipe) !== []) {
+            return null;
+        }
+
+        $pattern = filled($recipe['wallet']['pattern'] ?? null) ? (string) $recipe['wallet']['pattern'] : self::DEFAULT_WALLET_PATTERN;
+
+        if (preg_match($this->compile($pattern, false), $text, $match) !== 1 || ($match['balance'] ?? '') === '') {
+            return null;
+        }
+
+        $amount = $this->number((string) $match['balance']);
+
+        if ($amount === null || $amount < 0) {
+            return null;
+        }
+
+        return WalletCredits::toDecimal((int) round($amount * (float) ($recipe['credits_per_unit'] ?? 1) * WalletCredits::SCALE));
+    }
 
     /**
      * @param  array<string, mixed>  $recipe
@@ -223,6 +261,16 @@ class RecipeParser
                         $errors[] = "\"details.{$field}\" is not a valid regular expression.";
                     }
                 }
+            }
+        }
+
+        if (array_key_exists('wallet', $recipe)) {
+            $walletPattern = is_array($recipe['wallet']) ? ($recipe['wallet']['pattern'] ?? null) : null;
+
+            if (! is_string($walletPattern) || $walletPattern === '' || @preg_match($this->compile($walletPattern, false), '') === false) {
+                $errors[] = '"wallet.pattern" must be a valid regular expression.';
+            } elseif (! str_contains($walletPattern, '(?<balance>')) {
+                $errors[] = '"wallet.pattern" needs a (?<balance>...) group.';
             }
         }
 

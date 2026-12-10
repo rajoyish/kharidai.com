@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\WalletCredits;
 use App\Enums\CostBasis;
 use App\Enums\PriceRounding;
 use App\Enums\PurchasePlatform;
@@ -40,6 +41,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $default_target_profit_npr
  * @property string|null $default_target_margin_percent
  * @property PriceRounding $default_rounding
+ * @property string|null $bot_wallet_credits The wallet balance the supplier's bot last showed, from a forwarded wallet message.
+ * @property CarbonImmutable|null $bot_wallet_synced_at When that balance was read.
  * @property CarbonImmutable|null $last_scanned_at
  * @property CarbonImmutable|null $next_scan_at
  * @property CarbonImmutable|null $scan_requested_at When "Scan now" asked for a scan that has not finished yet.
@@ -84,6 +87,8 @@ class Supplier extends Model
             'default_target_profit_npr' => 'decimal:2',
             'default_target_margin_percent' => 'decimal:2',
             'default_rounding' => PriceRounding::class,
+            'bot_wallet_credits' => WalletCredits::class,
+            'bot_wallet_synced_at' => 'datetime',
             'last_scanned_at' => 'datetime',
             'next_scan_at' => 'datetime',
             'scan_requested_at' => 'datetime',
