@@ -62,7 +62,7 @@ export function StorefrontHomeSection({
         <section
             id={`${section.type}-products`}
             aria-labelledby={`${section.type}-heading`}
-            className="scroll-mt-24"
+            className="scroll-mt-24 deferred-section"
         >
             <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
                 <div className="flex items-start gap-4">

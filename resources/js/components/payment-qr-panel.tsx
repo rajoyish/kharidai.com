@@ -74,6 +74,9 @@ export function PaymentQrPanel({ amountLabel, children }: PaymentQrPanelProps) {
                     <img
                         src={details.image}
                         alt={`${selected?.label} QR Code`}
+                        width={192}
+                        height={192}
+                        decoding="async"
                         className="mx-auto h-48 w-48 object-contain"
                     />
                     <div className="mt-3 text-sm font-semibold">

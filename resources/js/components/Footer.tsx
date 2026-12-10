@@ -53,7 +53,7 @@ export function Footer() {
     }, []);
 
     return (
-        <footer className="relative w-full overflow-hidden border-t border-primary-foreground/10 bg-blue-950 pt-16 pb-8 text-primary-foreground">
+        <footer className="relative w-full overflow-hidden border-t border-primary-foreground/10 bg-blue-950 pt-16 pb-8 text-primary-foreground deferred-footer">
             {/* Top Section (Navigation) */}
             <div className="container mx-auto mb-16 px-4 md:px-8">
                 <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
@@ -171,7 +171,10 @@ export function Footer() {
                         <img
                             src="/images/kharidai-accepts.png"
                             alt="Payment methods accepted by Kharidai"
+                            width={320}
+                            height={33}
                             loading="lazy"
+                            decoding="async"
                             className="h-7 w-auto"
                         />
                     </div>

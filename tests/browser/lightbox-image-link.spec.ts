@@ -20,9 +20,7 @@ test.describe('lightbox image link', () => {
         expect(anchor.props.href).toBe('/storage/products/example.jpg');
         expect(anchor.props.target).toBe('_blank');
         expect(anchor.props.rel).toBe('noopener noreferrer');
-        expect(anchor.props['aria-label']).toBe(
-            'View full-size product image',
-        );
+        expect(anchor.props['aria-label']).toBe('View full-size product image');
         expect(anchor.props.className).toContain('preview-link');
 
         const previewImage = anchor.props.children;
@@ -30,6 +28,28 @@ test.describe('lightbox image link', () => {
         expect(previewImage.type).toBe('img');
         expect(previewImage.props.alt).toBe('Product preview');
         expect(previewImage.props.className).toBe('preview-image');
+        expect(previewImage.props.fetchPriority).toBeUndefined();
+    });
+
+    test('forwards fetchPriority and explicit dimensions for LCP hero images', () => {
+        const anchor = LightboxImageAnchor({
+            alt: 'Product hero',
+            ariaLabel: 'View main image for Product',
+            src: '/storage/products/hero.jpg',
+            loading: 'eager',
+            fetchPriority: 'high',
+            width: 1200,
+            height: 630,
+            onClick: () => undefined,
+        });
+
+        const previewImage = anchor.props.children;
+
+        expect(previewImage.props.loading).toBe('eager');
+        expect(previewImage.props.decoding).toBe('sync');
+        expect(previewImage.props.fetchPriority).toBe('high');
+        expect(previewImage.props.width).toBe(1200);
+        expect(previewImage.props.height).toBe(630);
     });
 
     test('keeps native link behavior for modified clicks', () => {

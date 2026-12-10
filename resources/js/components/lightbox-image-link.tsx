@@ -23,6 +23,9 @@ interface LightboxImageLinkProps {
      * deferred and can serve as the LCP element. Everything else stays lazy.
      */
     loading?: 'eager' | 'lazy';
+    fetchPriority?: 'high' | 'low' | 'auto';
+    width?: number;
+    height?: number;
 }
 
 interface LightboxImageAnchorProps extends LightboxImageLinkProps {
@@ -49,6 +52,9 @@ export function LightboxImageAnchor({
     onClick,
     src,
     loading = 'lazy',
+    fetchPriority,
+    width,
+    height,
 }: LightboxImageAnchorProps) {
     return (
         <a
@@ -65,8 +71,11 @@ export function LightboxImageAnchor({
             <img
                 src={src}
                 alt={alt}
+                width={width}
+                height={height}
                 loading={loading}
                 decoding={loading === 'eager' ? 'sync' : 'async'}
+                fetchPriority={fetchPriority}
                 className={imageClassName}
             />
         </a>
@@ -80,6 +89,9 @@ export function LightboxImageLink({
     imageClassName,
     src,
     loading,
+    fetchPriority,
+    width,
+    height,
 }: LightboxImageLinkProps) {
     const [isOpen, setIsOpen] = useState(false);
 
@@ -92,6 +104,9 @@ export function LightboxImageLink({
                 imageClassName={imageClassName}
                 src={src}
                 loading={loading}
+                fetchPriority={fetchPriority}
+                width={width}
+                height={height}
                 onClick={(event) => {
                     if (!shouldOpenLightboxFromClick(event)) {
                         return;

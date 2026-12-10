@@ -24,6 +24,28 @@
       so dark surfaces read as considered rather than switched off.
    ========================================================================== */
 
+/* Metric-adjusted local fallbacks matching Geist and TikTok Sans while Google
+   Fonts download (`display=swap`), curbing hero and body font-swap CLS.
+   Do not pair these with `font-size-adjust: from-font` on body: it inherits as
+   Geist's ratio, so it rescales TikTok Sans headings and undoes these overrides. */
+@font-face {
+    font-family: 'Geist Fallback';
+    src: local('Arial'), local('Helvetica Neue'), local('Liberation Sans');
+    size-adjust: 101.94%;
+    ascent-override: 99.08%;
+    descent-override: 29.43%;
+    line-gap-override: 0%;
+}
+
+@font-face {
+    font-family: 'TikTok Sans Fallback';
+    src: local('Arial'), local('Helvetica Neue'), local('Liberation Sans');
+    size-adjust: 96.04%;
+    ascent-override: 104.12%;
+    descent-override: 31.24%;
+    line-gap-override: 0%;
+}
+
 @theme {
     /* An indeterminate progress bar: a segment sweeping across the track. */
     --animate-progress-indeterminate: progress-indeterminate 1.4s ease-in-out
@@ -39,10 +61,13 @@
     }
 
     --font-sans:
-        'Geist', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+        'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Noto Color Emoji';
 
-    --font-heading: 'TikTok Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-heading:
+        'TikTok Sans', 'TikTok Sans Fallback', ui-sans-serif, system-ui,
+        sans-serif;
 
     --font-mono:
         'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
@@ -577,6 +602,18 @@
     &::-webkit-scrollbar {
         display: none;
     }
+}
+
+/* Defers off-screen layout/paint for strictly below-the-fold sections while
+   reserving an estimated block size so scrollbar and scroll position stay stable. */
+@utility deferred-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 44rem;
+}
+
+@utility deferred-footer {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 40rem;
 }
 
 /* A block can recolour its bullets by setting --prose-marker. */
