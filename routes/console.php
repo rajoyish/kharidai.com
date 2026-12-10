@@ -2,6 +2,7 @@
 
 use App\Enums\BackupType;
 use App\Services\Backups\BackupManager;
+use App\Services\CatalogImport\CatalogEnricher;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -90,6 +91,19 @@ Schedule::call(fn (BackupManager $backups) => $backups->request(BackupType::Full
 Schedule::command('backups:process')
     ->everyMinute()
     ->when(fn (BackupManager $backups): bool => $backups->hasPendingRun())
+    ->runInBackground();
+
+/*
+| AI enrichment of supplier exports (Admin → Imports). The panel only queues
+| a run; `suppliers:enrich-batch`, started in the background whenever one is
+| waiting, sends the items to the model a few at a time, so a multi-minute run
+| never holds up the rest of the minute's schedule or a web request. No
+| overlap lock, as for backups: CatalogEnricher claims atomically and runs one
+| at a time, and a lock would outlive a killed process.
+*/
+Schedule::command('suppliers:enrich-batch')
+    ->everyMinute()
+    ->when(fn (CatalogEnricher $enricher): bool => $enricher->hasPendingRun())
     ->runInBackground();
 
 /*

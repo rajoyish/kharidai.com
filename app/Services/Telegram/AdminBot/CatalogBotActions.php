@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SupplierOffer;
 use App\Models\User;
+use App\Services\CatalogImport\GuestCopyGuard;
 use App\Services\CatalogImport\PlainTextHtml;
 use App\Services\Procurement\ActiveOfferSelector;
 use App\Services\Procurement\PriceCalculator;
@@ -43,6 +44,7 @@ class CatalogBotActions
         private readonly PriceCalculator $calculator,
         private readonly SupplierPricingRule $pricingRule,
         private readonly VariantPriceHistory $priceHistory,
+        private readonly GuestCopyGuard $guestCopy,
     ) {}
 
     public function search(string $term): BotReply
@@ -249,7 +251,7 @@ class CatalogBotActions
     {
         $labels = [
             'title' => 'the new title',
-            'description' => 'the new short description (one paragraph, up to '.self::DESCRIPTION_MAX_LENGTH.' characters)',
+            'description' => 'the new short description: one paragraph, up to '.self::DESCRIPTION_MAX_LENGTH.' characters, about what the product is and does. Guests see it, so leave delivery, activation, sources, warranty and discounts to the members-only details',
             'hidden_description' => 'the new members-only details. Separate paragraphs with a blank line',
             'price_npr' => 'the new selling price in rupees, like 1499',
         ];
@@ -452,9 +454,9 @@ class CatalogBotActions
             'title' => $value === '' || mb_strlen($value) > 255 ? 'A title needs 1 to 255 characters.' : null,
             'description' => match (true) {
                 $value === '' => 'The description cannot be empty.',
-                preg_match('/\R\s*\R/u', $value) === 1 => 'Keep the description to one paragraph. Put the rest in the members-only details.',
+                ! $this->guestCopy->isOneParagraph($value) => 'Keep the description to one paragraph. Put the rest in the members-only details.',
                 mb_strlen($value) > self::DESCRIPTION_MAX_LENGTH => 'Keep the description under '.self::DESCRIPTION_MAX_LENGTH.' characters.',
-                default => null,
+                default => $this->guestCopy->message($value, 'The description'),
             },
             'hidden_description' => $value === '' || mb_strlen($value) > 20000 ? 'The details need 1 to 20,000 characters.' : null,
             'price_npr' => ! is_numeric($value) || (float) $value < 0 || (float) $value > 99999999 ? 'Send a price in rupees, like 1499.' : null,

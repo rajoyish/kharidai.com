@@ -1,5 +1,10 @@
 import { Link } from '@inertiajs/react';
 import { show as showImport } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { AiEnrichCard } from '@/components/imports/ai-enrich-card';
+import type {
+    AiEnrichmentStatus,
+    CatalogEnrichment,
+} from '@/components/imports/ai-enrich-card';
 import { CatalogExportCard } from '@/components/imports/catalog-export-card';
 import type {
     CatalogExport,
@@ -45,6 +50,8 @@ export default function ImportsIndex({
     batches,
     suppliers,
     exports,
+    enrichments,
+    aiEnrichment,
     categories,
     scannerBlockedReason,
 }: {
@@ -52,6 +59,8 @@ export default function ImportsIndex({
     suppliers: ExportSupplier[];
     scannerBlockedReason: string | null;
     exports: CatalogExport[];
+    enrichments: CatalogEnrichment[];
+    aiEnrichment: AiEnrichmentStatus;
     categories: CategoryReference[];
 }) {
     return (
@@ -61,7 +70,7 @@ export default function ImportsIndex({
             <PagePanel
                 eyebrow="Catalog"
                 title="Imports"
-                description="Export a supplier catalog, enrich it locally, check and upload it, then review. Nothing reaches the store until you approve it."
+                description="Export a supplier catalog, enrich it with AI or locally, check and upload it, then review. Nothing reaches the store until you approve it."
                 variant="transparent"
             >
                 <div className="flex flex-col gap-6">
@@ -69,6 +78,11 @@ export default function ImportsIndex({
                         suppliers={suppliers}
                         exports={exports}
                         scannerBlockedReason={scannerBlockedReason}
+                    />
+                    <AiEnrichCard
+                        exports={exports}
+                        enrichments={enrichments}
+                        status={aiEnrichment}
                     />
                     <EnrichLocallyCard
                         categories={categories}

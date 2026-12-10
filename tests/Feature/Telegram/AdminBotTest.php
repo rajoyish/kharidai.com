@@ -565,3 +565,16 @@ it('does not offer adding a sold-out import item to the catalog', function () {
         ->and(array_keys(lastButtons()))->toContain('🔗 Link variant', '⏭ Skip')
         ->not->toContain('✨ New product');
 });
+
+it('refuses a product description from the bot that tells guests how the order is fulfilled', function () {
+    $product = Product::factory()->create(['description' => 'ReelBox streams films and series in 4K.']);
+    $webhook = route('telegram.webhook', 'path-token');
+    $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret'];
+    $edit = app(CallbackStore::class)->button('Edit', 'product.edit', ['id' => $product->id, 'field' => 'description'])['callback_data'];
+
+    $this->postJson($webhook, botButton($edit), $headers)->assertOk();
+    $this->postJson($webhook, botMessage(['text' => 'ReelBox Premium on a shared account with full warranty.']), $headers)->assertOk();
+
+    expect($product->refresh()->description)->toBe('ReelBox streams films and series in 4K.')
+        ->and(collect(sentTexts())->last())->toContain(e('must not reveal how it is delivered or activated ("shared account"), or warranty terms ("warranty")'));
+});

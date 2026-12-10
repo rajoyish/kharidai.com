@@ -86,6 +86,22 @@ type ItemPayload = {
         cost_credits?: string;
         in_stock?: boolean;
     };
+    /** The AI's proposal, when AI enrichment wrote this item's listing. */
+    ai?: {
+        decision: string;
+        target: string | null;
+        note: string | null;
+        model: string | null;
+    };
+};
+
+const aiDecisionLabel: Record<string, string> = {
+    link: 'link to an existing variant',
+    new_variant: 'add as a new variant',
+    new_product: 'create a new product',
+    linked: 'already linked',
+    ignored: 'skipped before',
+    sold_out: 'sold out',
 };
 
 type Item = {
@@ -347,6 +363,15 @@ function SupplierSummary({ item }: { item: Item }) {
                 {' · '}
                 {payload.in_stock ? 'in stock' : 'out of stock'}
             </div>
+            {payload.ai && (
+                <p className="text-xs break-words text-muted-foreground">
+                    <span className="font-medium text-foreground">AI:</span>{' '}
+                    {aiDecisionLabel[payload.ai.decision] ??
+                        payload.ai.decision}
+                    {payload.ai.target && ` (${payload.ai.target})`}
+                    {payload.ai.note && `. ${payload.ai.note}`}
+                </p>
+            )}
         </div>
     );
 }

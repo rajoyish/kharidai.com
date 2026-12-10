@@ -35,7 +35,7 @@ type ErrorGroup = {
     messages: string[];
 };
 
-type CheckReport = {
+export type CheckReport = {
     passed: boolean;
     items_count: number;
     errors: ErrorGroup[];
@@ -291,7 +291,8 @@ function checkFailureMessage(status: number): string {
     return `The check failed on the server (error ${status}). Try again, or run php artisan suppliers:validate-batch locally.`;
 }
 
-function CheckResult({
+/** The upload check's verdict on a file; the AI enrichment card shows it too. */
+export function CheckResult({
     report,
     fileName,
 }: {

@@ -33,8 +33,10 @@ use RuntimeException;
  *   Nothing is created from an item sold out at the supplier: it stays
  *   pending until a later scan or upload sees it back in stock.
  *   Plans of one new product share it: a new-product item whose proposed
- *   title and type match a product this batch already created becomes
- *   another variant of that product.
+ *   title and type match a product this batch created, or one already in
+ *   the catalog, becomes another variant of that product. A proposed
+ *   variant name the product already has links to that variant instead of
+ *   adding a duplicate.
  * - **Skipped** new items are remembered, so later scans stop raising them.
  *
  * Each item applies in its own transaction: one that fails, such as a
@@ -123,8 +125,8 @@ class ApplyImportBatch
                 ImportItemDecision::Skip => $this->skip($item),
                 ImportItemDecision::Apply => $this->recordChange($item),
                 ImportItemDecision::Link => $this->link($item, $this->targetVariant($item), $admin),
-                ImportItemDecision::NewVariant => $this->link($item, $this->createVariant($this->assertInStock($item), $this->targetProduct($item), $admin), $admin),
-                ImportItemDecision::NewProduct => $this->link($item, $this->createVariant($this->assertInStock($item), $this->productCreatedByBatchFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
+                ImportItemDecision::NewVariant => $this->link($item, $this->variantFor($this->assertInStock($item), $this->targetProduct($item), $admin), $admin),
+                ImportItemDecision::NewProduct => $this->link($item, $this->variantFor($this->assertInStock($item), $this->productCreatedByBatchFor($item) ?? $this->existingProductFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
                 null => throw new RuntimeException('Choose what to do with this item.'),
             });
         } catch (RuntimeException $exception) {
@@ -246,6 +248,39 @@ class ApplyImportBatch
         CatalogAuditLog::record($product, 'product_created', CatalogChangeSource::ImportBatch, $admin, null, ['title' => $product->title, 'is_visible' => false]);
 
         return $product;
+    }
+
+    /**
+     * The product's variant with the proposed name, or a new one. Two plans
+     * proposed under one name are the same offering, so a second item never
+     * makes a duplicate: it becomes another offer of the variant (or fails
+     * with the link's message when the same supplier already sells it).
+     */
+    private function variantFor(ImportBatchItem $item, Product $product, User $admin): ProductVariant
+    {
+        $name = mb_strtolower(trim((string) ($item->payload['variant']['name'] ?? $item->payload['name'])));
+
+        return $product->variants()->get()->first(fn (ProductVariant $variant): bool => mb_strtolower(trim($variant->name)) === $name)
+            ?? $this->createVariant($item, $product, $admin);
+    }
+
+    /**
+     * A catalog product with the proposed title and type, so a new product
+     * proposed again later, by another batch or supplier, joins it instead of
+     * becoming a second product of the same name. Products retired by
+     * `catalog:reset` (hidden, with no supplier offer) are left alone.
+     */
+    private function existingProductFor(ImportBatchItem $item): ?Product
+    {
+        $type = ProductType::tryFrom((string) ($item->payload['product']['type'] ?? '')) ?? ProductType::Digital;
+        $title = mb_strtolower(trim((string) ($item->payload['product']['title'] ?? $item->payload['name'])));
+
+        return Product::query()
+            ->where('type', $type)
+            ->whereRaw('LOWER(TRIM(title)) = ?', [$title])
+            ->where(fn ($query) => $query->where('is_visible', true)->orWhereHas('variants.supplierOffers'))
+            ->orderBy('id')
+            ->first();
     }
 
     /**
