@@ -170,7 +170,8 @@ class SupplierBatchExporter
             // The estimate the next export's progress bar runs against.
             'last_run_seconds' => $export->started_at === null ? null : (int) $export->started_at->diffInSeconds(now(), true),
             'items' => $items,
-            'items_full_catalog' => $export->full_catalog,
+            // A run that skipped part of the bot cannot speak for the whole catalog.
+            'items_full_catalog' => $export->full_catalog && ! ($outcome['truncated'] ?? false),
             'unpriced_count' => count($outcome['items']) - count($items),
             'read_at' => now(),
         ]);
