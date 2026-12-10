@@ -257,27 +257,21 @@ async function collect(request: Request): Promise<void> {
         while (Date.now() < deadline) {
             await sleep(1000);
             const messages = await client.getMessages(bot, { limit: 5 });
+            const editedNow = edited
+                ? editedVersion(
+                      messages.find((message) => message.id === edited.id),
+                      edited,
+                  )
+                : null;
+
+            if (editedNow) {
+                return editedNow;
+            }
 
             if (
                 messages.some((message) => !message.out && message.id > afterId)
             ) {
-                return settledReply(afterId);
-            }
-
-            if (edited) {
-                const current = messages.find(
-                    (message) => message.id === edited.id,
-                );
-
-                if (
-                    current &&
-                    (current.editDate ?? 0) !== (edited.editDate ?? 0)
-                ) {
-                    // Edited in place: any text kept for this id is stale.
-                    replyTexts.delete(current.id);
-
-                    return current;
-                }
+                return settledReply(afterId, edited);
             }
         }
 
@@ -285,12 +279,48 @@ async function collect(request: Request): Promise<void> {
     };
 
     /**
+     * The clicked message as the bot edited it, or null when it is gone or
+     * unchanged. A bot that answers by editing in place may also post
+     * something unrelated meanwhile, such as an announcement with its own
+     * buttons: the edit is the answer, never that message.
+     */
+    function editedVersion(
+        current: Api.Message | undefined,
+        edited: Api.Message,
+    ): Api.Message | null {
+        if (!current || (current.editDate ?? 0) === (edited.editDate ?? 0)) {
+            return null;
+        }
+
+        // Edited in place: any text kept for this id is stale.
+        replyTexts.delete(current.id);
+
+        return current;
+    }
+
+    /**
      * Some bots answer with more than one message, such as a notice and then
      * the menu. Give them a moment to finish, then take the newest answer
-     * that has buttons, or the newest one when none has.
+     * that has buttons, or the newest one when none has. The clicked message,
+     * when the bot edited it by then, wins over all of them.
      */
-    async function settledReply(afterId: number): Promise<Api.Message> {
+    async function settledReply(
+        afterId: number,
+        edited?: Api.Message,
+    ): Promise<Api.Message> {
         await sleep(SETTLE_MS);
+
+        if (edited) {
+            const [current] = await client.getMessages(bot, {
+                ids: [edited.id],
+            });
+            const editedNow = editedVersion(current, edited);
+
+            if (editedNow) {
+                return editedNow;
+            }
+        }
+
         const answers = (await client.getMessages(bot, { limit: 10 })).filter(
             (message) => !message.out && message.id > afterId,
         );
@@ -524,10 +554,17 @@ async function collect(request: Request): Promise<void> {
                 const back = await click(reply, opener.back);
 
                 if (!back) {
+                    // Name what the bot showed, never the recipe's patterns.
+                    const shown = (reply.buttons ?? [])
+                        .flat()
+                        .map((candidate) => `"${candidate.text}"`)
+                        .join(', ');
+
                     throw new RecipeError(
-                        opener === recipe.details
-                            ? 'No button matches "back" on a product page.'
-                            : 'No button matches "back" in an item message.',
+                        (opener === recipe.details
+                            ? 'No button matches "back" on a product page'
+                            : 'No button matches "back" in an item message') +
+                            ` (opened "${target.text}"; it showed ${shown || 'no buttons'}).`,
                     );
                 }
 
