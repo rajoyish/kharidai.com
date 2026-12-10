@@ -250,18 +250,16 @@ class RecipeParser
             $errors[] = 'The pattern needs a (?<price>...) group.';
         }
 
-        if (array_key_exists('details', $recipe)) {
-            $details = $recipe['details'];
+        if (array_key_exists('pages', $recipe)) {
+            $this->validatePages($recipe['pages'], 'pages', $errors);
+        }
 
-            if (! is_array($details) || ! is_string($details['button'] ?? null) || $details['button'] === '') {
-                $errors[] = '"details" needs "button": the product buttons to open.';
-            } else {
-                foreach (['button', 'back', 'pattern'] as $field) {
-                    if (isset($details[$field]) && (! is_string($details[$field]) || @preg_match($this->compile($details[$field], false), '') === false)) {
-                        $errors[] = "\"details.{$field}\" is not a valid regular expression.";
-                    }
-                }
-            }
+        if (array_key_exists('items', $recipe)) {
+            $this->validateOpener($recipe['items'], 'items', false, 0, $errors);
+        }
+
+        if (array_key_exists('details', $recipe)) {
+            $this->validateOpener($recipe['details'], 'details', true, 0, $errors);
         }
 
         if (array_key_exists('wallet', $recipe)) {
@@ -335,6 +333,70 @@ class RecipeParser
         return is_string($decoded) && preg_match($keyPattern, $decoded, $match) === 1 && ($match[1] ?? '') !== ''
             ? $match[1]
             : null;
+    }
+
+    /**
+     * @param  list<string>  $errors
+     */
+    private function validatePages(mixed $pages, string $path, array &$errors): void
+    {
+        if (! is_array($pages) || ! is_string($pages['next'] ?? null) || $pages['next'] === '') {
+            $errors[] = "\"{$path}\" needs \"next\": the button that opens the next page.";
+
+            return;
+        }
+
+        if (@preg_match($this->compile($pages['next'], false), '') === false) {
+            $errors[] = "\"{$path}.next\" is not a valid regular expression.";
+        }
+
+        if (isset($pages['max']) && (! is_int($pages['max']) || $pages['max'] < 1)) {
+            $errors[] = "\"{$path}.max\" must be a positive integer.";
+        }
+    }
+
+    /**
+     * @param  list<string>  $errors
+     */
+    private function validateOpener(mixed $opener, string $path, bool $isDetails, int $depth, array &$errors): void
+    {
+        if (! is_array($opener) || ! is_string($opener['button'] ?? null) || $opener['button'] === '') {
+            $errors[] = $isDetails
+                ? '"details" needs "button": the product buttons to open.'
+                : "\"{$path}\" needs \"button\": the buttons to open.";
+
+            return;
+        }
+
+        $regexFields = $isDetails ? ['button', 'data', 'back', 'pattern'] : ['button', 'data', 'back'];
+
+        foreach ($regexFields as $field) {
+            if (isset($opener[$field]) && (! is_string($opener[$field]) || @preg_match($this->compile($opener[$field], false), '') === false)) {
+                $errors[] = "\"{$path}.{$field}\" is not a valid regular expression.";
+            }
+        }
+
+        if (isset($opener['max']) && (! is_int($opener['max']) || $opener['max'] < 1)) {
+            $errors[] = "\"{$path}.max\" must be a positive integer.";
+        }
+
+        if (isset($opener['skip_styles'])) {
+            if (! is_array($opener['skip_styles']) || array_any($opener['skip_styles'], fn (mixed $style): bool => ! in_array($style, ['danger', 'primary', 'success'], true))) {
+                $errors[] = "\"{$path}.skip_styles\" must list \"danger\", \"primary\" or \"success\".";
+            }
+        }
+
+        if (! $isDetails && array_key_exists('pages', $opener)) {
+            $this->validatePages($opener['pages'], "{$path}.pages", $errors);
+        }
+
+        if (! $isDetails && array_key_exists('items', $opener)) {
+            if ($depth >= 4) {
+                $errors[] = "\"{$path}.items\" is nested too deeply.";
+            } else {
+                $this->validateOpener($opener['items'], "{$path}.items", false, $depth + 1, $errors);
+            }
+        }
     }
 
     private function compile(string $pattern, bool $dotAll): string

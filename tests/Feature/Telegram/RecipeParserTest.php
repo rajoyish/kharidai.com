@@ -143,3 +143,53 @@ it('refuses a wallet pattern without a balance group', function () {
     expect(app(RecipeParser::class)->errors(['extract' => ['pattern' => '(?<price>\d+)'], 'wallet' => ['pattern' => 'Balance: ([\d.]+)']]))
         ->toBe(['"wallet.pattern" needs a (?<balance>...) group.']);
 });
+
+it('accepts nested items, callback data filters, style skips and pagination', function () {
+    $recipe = [
+        'steps' => [['send' => '/start'], ['click' => '^Products$']],
+        'pages' => ['next' => '^Next', 'max' => 10],
+        'items' => [
+            'button' => '.',
+            'data' => '^cat:',
+            'skip_styles' => ['danger'],
+            'back' => '^Categories$',
+            'max' => 200,
+            'pages' => ['next' => '^Next', 'max' => 5],
+            'items' => [
+                'button' => '.',
+                'data' => '^sub:',
+                'skip_styles' => ['danger'],
+                'back' => '^Back$',
+                'max' => 50,
+            ],
+        ],
+        'extract' => [
+            'scope' => 'buttons',
+            'pattern' => '^(?<name>.+?)\s+-\s+(?<price>\d+(?:\.\d+)?)\$$',
+            'key' => 'button',
+            'key_pattern' => '^prod:(\w+)$',
+        ],
+        'details' => [
+            'button' => '\$$',
+            'data' => '^prod:',
+            'back' => '^Back$',
+        ],
+    ];
+
+    expect(app(RecipeParser::class)->errors($recipe))->toBe([]);
+});
+
+it('refuses invalid pagination, data filters, skip styles and nested item openers', function (array $overrides, string $expectedError) {
+    $recipe = ['extract' => ['pattern' => '(?<price>\d+)'], ...$overrides];
+
+    expect(app(RecipeParser::class)->errors($recipe))->toContain($expectedError);
+})->with([
+    'pages missing next' => [['pages' => ['max' => 5]], '"pages" needs "next": the button that opens the next page.'],
+    'pages broken next regex' => [['pages' => ['next' => '(']], '"pages.next" is not a valid regular expression.'],
+    'pages non-positive max' => [['pages' => ['next' => 'Next', 'max' => 0]], '"pages.max" must be a positive integer.'],
+    'items missing button' => [['items' => ['data' => '^cat:']], '"items" needs "button": the buttons to open.'],
+    'items broken data regex' => [['items' => ['button' => '.', 'data' => '(']], '"items.data" is not a valid regular expression.'],
+    'items unknown skip_styles' => [['items' => ['button' => '.', 'skip_styles' => ['warning']]], '"items.skip_styles" must list "danger", "primary" or "success".'],
+    'nested items broken back regex' => [['items' => ['button' => '.', 'items' => ['button' => '.', 'back' => '(']]], '"items.items.back" is not a valid regular expression.'],
+    'details broken data regex' => [['details' => ['button' => '.', 'data' => '(']], '"details.data" is not a valid regular expression.'],
+]);
