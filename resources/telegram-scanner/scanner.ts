@@ -331,8 +331,8 @@ async function collect(request: Request): Promise<void> {
 
         replyTexts.set(
             chosen.id,
-            [...answers]
-                .sort((a, b) => a.id - b.id)
+            answers
+                .toSorted((a, b) => a.id - b.id)
                 .map((message) => message.message ?? '')
                 .filter((text) => text.trim() !== '')
                 .join('\n\n'),

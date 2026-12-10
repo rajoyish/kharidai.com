@@ -555,7 +555,7 @@ function MonthlyTable({ months }: { months: MonthSpend[] }) {
                 </TableRow>
             </TableHeader>
             <TableBody>
-                {[...months].reverse().map((month) => (
+                {months.toReversed().map((month) => (
                     <TableRow key={month.month}>
                         <TableCell>
                             {fullMonthLabel.format(monthDate(month.month))}

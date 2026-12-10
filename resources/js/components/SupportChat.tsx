@@ -190,6 +190,13 @@ export function SupportChat({ order, postUrl }: SupportChatProps) {
                         if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
 
+                            if (
+                                e.nativeEvent.isComposing ||
+                                e.keyCode === 229
+                            ) {
+                                return;
+                            }
+
                             if (!processing && data.message.trim()) {
                                 handleSendMessage();
                             }

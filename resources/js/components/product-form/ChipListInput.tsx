@@ -74,6 +74,13 @@ export function ChipListInput({
 
     const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter' || e.key === ',') {
+            if (
+                e.nativeEvent.isComposing ||
+                (e.key === 'Enter' && e.keyCode === 229)
+            ) {
+                return;
+            }
+
             e.preventDefault();
             addChip();
 

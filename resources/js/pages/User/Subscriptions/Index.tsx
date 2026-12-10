@@ -75,6 +75,11 @@ function EditableLabel({ subscription }: { subscription: Subscription }) {
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter') {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+            }
+
+            e.preventDefault();
             handleBlur();
         }
     };

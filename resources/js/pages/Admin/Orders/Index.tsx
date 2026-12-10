@@ -290,9 +290,7 @@ function OrderTable({
 
         const factor = direction === 'asc' ? 1 : -1;
 
-        return [...orders].sort(
-            (a, b) => compareOrders(a, b, sortKey) * factor,
-        );
+        return orders.toSorted((a, b) => compareOrders(a, b, sortKey) * factor);
     }, [orders, sortKey, direction]);
 
     return (
