@@ -4,6 +4,7 @@ use App\Enums\ProductType;
 use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\BackupImportController;
 use App\Http\Controllers\Admin\CatalogAuditLogController;
+use App\Http\Controllers\Admin\CatalogEnrichmentController;
 use App\Http\Controllers\Admin\CategoryController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\ImportBatchController;
@@ -211,6 +212,10 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::get('imports/categories', [ImportBatchController::class, 'categories'])->name('imports.categories');
     Route::post('imports/exports', [SupplierCatalogExportController::class, 'store'])->name('imports.exports.store');
     Route::get('imports/exports/{export}/download', [SupplierCatalogExportController::class, 'download'])->name('imports.exports.download');
+    Route::post('imports/enrichments', [CatalogEnrichmentController::class, 'store'])->name('imports.enrichments.store');
+    Route::post('imports/enrichments/review-waiting', [CatalogEnrichmentController::class, 'reviewWaiting'])->name('imports.enrichments.review-waiting');
+    Route::get('imports/enrichments/{enrichment}/download', [CatalogEnrichmentController::class, 'download'])->name('imports.enrichments.download');
+    Route::post('imports/enrichments/{enrichment}/batch', [CatalogEnrichmentController::class, 'createBatch'])->name('imports.enrichments.batch');
     Route::get('imports/{import}', [ImportBatchController::class, 'show'])->name('imports.show');
     Route::post('imports/{import}/apply', [ImportBatchController::class, 'apply'])->name('imports.apply');
     Route::post('imports/{import}/reject', [ImportBatchController::class, 'reject'])->name('imports.reject');

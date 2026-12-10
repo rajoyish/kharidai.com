@@ -16,12 +16,16 @@ enum ImportBatchSource: string
     /** Supplier bot messages the admin forwarded to the admin bot. */
     case Forward = 'forward';
 
+    /** A file enriched by AI on the server in Admin → Imports. */
+    case AiEnrichment = 'ai_enrichment';
+
     public function label(): string
     {
         return match ($this) {
             self::Scan => 'Scan',
             self::Upload => 'Upload',
             self::Forward => 'Forwarded messages',
+            self::AiEnrichment => 'AI enrichment',
         };
     }
 }

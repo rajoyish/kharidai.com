@@ -16,10 +16,9 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
 use App\Services\CatalogImport\ApplyImportBatch;
-use App\Services\CatalogImport\CreditTextSanitizer;
+use App\Services\CatalogImport\CatalogEnricher;
 use App\Services\CatalogImport\ImportBatchBuilder;
 use App\Services\CatalogImport\ImportBatchSchema;
-use App\Services\CatalogImport\ImportBuildResult;
 use App\Services\CatalogImport\ImportFileCheck;
 use App\Services\Procurement\PriceCalculator;
 use App\Services\Procurement\SupplierPricingRule;
@@ -55,7 +54,7 @@ class ImportBatchController extends Controller
         private readonly SupplierPricingRule $pricingRule,
     ) {}
 
-    public function index(ScanSupplier $scanner): Response
+    public function index(ScanSupplier $scanner, CatalogEnricher $enricher): Response
     {
         $batches = ImportBatch::query()
             ->with(['supplier:id,name', 'creator:id,name'])
@@ -86,6 +85,11 @@ class ImportBatchController extends Controller
             ]),
             'scannerBlockedReason' => $scanner->blockedReason(),
             'exports' => SupplierCatalogExportController::summaries(),
+            'enrichments' => CatalogEnrichmentController::summaries(),
+            'aiEnrichment' => [
+                'blocked_reason' => $enricher->blockedReason(),
+                'model' => (string) config('enrichment.model'),
+            ],
             'categories' => $this->categoryReference(),
         ]);
     }
@@ -164,46 +168,11 @@ class ImportBatchController extends Controller
             $request->boolean('include_ignored'),
         );
 
-        $this->toast('success', $this->uploadMessage($result));
+        $this->toast('success', $result->message());
 
         return $result->batch === null
             ? redirect()->route('admin.imports.index')
             : redirect()->route('admin.imports.show', $result->batch);
-    }
-
-    /**
-     * Say what the upload did, including the items that did not go into the new batch.
-     */
-    private function uploadMessage(ImportBuildResult $result): string
-    {
-        $isUnchanged = $result->batch === null && $result->refreshedCount === 0 && $result->heldKeys === [] && $result->ignoredKeys === [] && $result->soldOutKeys === [];
-
-        if ($isUnchanged) {
-            return 'Nothing new: the catalog already matches this file.';
-        }
-
-        $sentences = [$result->batch === null ? 'No new batch.' : 'Batch created. Review it below.'];
-
-        if ($result->refreshedCount > 0) {
-            $sentences[] = trans_choice('{1} Updated 1 item already waiting in an earlier batch.|[2,*] Updated :count items already waiting in an earlier batch.', $result->refreshedCount);
-        }
-
-        if ($result->heldKeys !== []) {
-            $sentences[] = trans_choice('{1} Left out 1 item already waiting in an earlier batch as a change: review that batch first.|[2,*] Left out :count items already waiting in an earlier batch as changes: review that batch first.', count($result->heldKeys));
-        }
-
-        if ($result->ignoredKeys !== []) {
-            $sentences[] = trans_choice('{1} Left out 1 item skipped before (:keys). Upload again with “Include items skipped before” to review it.|[2,*] Left out :count items skipped before (:keys). Upload again with “Include items skipped before” to review them.', count($result->ignoredKeys), [
-                // Keys come from the supplier's file unchanged, so they can name a coin.
-                'keys' => Str::limit(app(CreditTextSanitizer::class)->clean(implode(', ', $result->ignoredKeys)), 120),
-            ]);
-        }
-
-        if ($result->soldOutKeys !== []) {
-            $sentences[] = trans_choice('{1} Left out 1 sold-out item that is not in the catalog yet.|[2,*] Left out :count sold-out items that are not in the catalog yet.', count($result->soldOutKeys));
-        }
-
-        return implode(' ', $sentences);
     }
 
     public function show(ImportBatch $import): Response

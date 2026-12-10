@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\CatalogImport\ApplyImportBatch;
+use App\Services\CatalogImport\GuestCopyGuard;
 use App\Services\Procurement\PriceCalculator;
 use App\Services\Procurement\SupplierPricingRule;
 use Illuminate\Support\Collection;
@@ -39,7 +40,7 @@ class ImportBotActions
     /** The proposal fields the admin can retype, with what the prompt asks for. */
     private const EDITABLE_FIELDS = [
         'product_title' => 'the product title',
-        'description' => 'the short product description (one paragraph, up to '.CatalogBotActions::DESCRIPTION_MAX_LENGTH.' characters)',
+        'description' => 'the short product description: one paragraph, up to '.CatalogBotActions::DESCRIPTION_MAX_LENGTH.' characters, about what the product is and does. Guests see it, so leave delivery, activation, sources, warranty and discounts to the members-only terms',
         'variant_name' => 'the variant name, like 1 Month',
         'credit_rate' => 'the rupees one supplier credit costs, like 140. Send 0 to use the supplier\'s own rate',
     ];
@@ -50,6 +51,7 @@ class ImportBotActions
         private readonly ApplyImportBatch $applier,
         private readonly PriceCalculator $calculator,
         private readonly SupplierPricingRule $pricingRule,
+        private readonly GuestCopyGuard $guestCopy,
     ) {}
 
     public function pendingBatches(): BotReply
@@ -576,9 +578,9 @@ class ImportBotActions
             'product_title', 'variant_name' => $value === '' || mb_strlen($value) > 255 ? 'A name needs 1 to 255 characters.' : null,
             'description' => match (true) {
                 $value === '' => 'The description cannot be empty.',
-                preg_match('/\R\s*\R/u', $value) === 1 => 'Keep the description to one paragraph.',
+                ! $this->guestCopy->isOneParagraph($value) => 'Keep the description to one paragraph.',
                 mb_strlen($value) > CatalogBotActions::DESCRIPTION_MAX_LENGTH => 'Keep the description under '.CatalogBotActions::DESCRIPTION_MAX_LENGTH.' characters.',
-                default => null,
+                default => $this->guestCopy->message($value, 'The description'),
             },
             'credit_rate' => ! is_numeric($value) || (float) $value < 0 || (float) $value > 99999999 ? 'Send a rate in rupees, like 140, or 0 to clear it.' : null,
             default => 'That field cannot be edited here.',

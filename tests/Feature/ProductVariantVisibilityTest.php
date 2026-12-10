@@ -35,11 +35,15 @@ it('exposes service product variants to guests', function () {
 
 it('hides digital variant rows from guests and exposes only the starting price', function () {
     $product = Product::factory()->create(['in_stock' => true]); // digital by default
-    $product->variants()->create(['name' => 'Monthly', 'price_npr' => 900, 'purchase_price_npr' => 500]);
-    $product->variants()->create(['name' => 'Yearly', 'price_npr' => 300, 'purchase_price_npr' => 200]);
+    $product->variants()->create(['name' => 'Monthly (Invite)', 'price_npr' => 900, 'purchase_price_npr' => 500, 'details' => 'Sent to your email']);
+    $product->variants()->create(['name' => 'Yearly (Key)', 'price_npr' => 300, 'purchase_price_npr' => 200]);
 
     $this->get(route('products.show', $product))
         ->assertSuccessful()
+        // Nowhere in the page, its meta tags or its structured data.
+        ->assertDontSee('(Invite)', false)
+        ->assertDontSee('(Key)', false)
+        ->assertDontSee('Sent to your email', false)
         ->assertInertia(fn (Assert $page) => $page
             ->where('canViewVariants', false)
             ->where('startingPrice', 300)

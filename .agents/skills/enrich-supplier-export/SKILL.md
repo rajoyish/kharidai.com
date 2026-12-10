@@ -111,9 +111,9 @@ Work product by product. Group the supplier's items that are plans or durations 
 | --- | --- |
 | `product.title` | An existing product's exact title when the item belongs to it. Otherwise the verified brand and product or edition name, official capitalization. No duration, warranty, stock words, supplier shorthand or price. **Identical (same `title` and `type`) for every plan of one product**, because approval groups variants by it. Max 255. |
 | `product.type` | `digital` (accounts, subscriptions, keys), `physical` or `service`. Usually `digital`. An existing product's type when it belongs to one. |
-| `product.description` | **Required.** One plain paragraph, max 600 characters, no blank lines, never starting with `TODO:`. What it is and why a buyer would choose it, in the tone of the house-style query, drawing on the features `supplier_description` lists. Public: no login steps, credential format, warranty terms or availability; those go in the members-only terms. Same text for every plan of the product; for an existing product, a plain-text version of its first paragraph. |
-| `product.seo_title` | About 50–60 characters (max 255), in the store's pattern: `<Product> in Nepal - <concrete benefit>`, for example `CapCut Pro in Nepal - Premium Video Editing Features`. |
-| `product.seo_description` | About 140–160 characters (max 500). Distinct from the description. Mentions Nepal. No unverified claims or prices. |
+| `product.description` | **Required.** The guest-facing pitch: follow [Guest-facing copy](#guest-facing-copy) exactly. One paragraph, max 600 characters, no line breaks, never starting with `TODO:`, in the tone of the house-style query. Same text for every plan of the product; for an existing product, its description, unless that text breaks the guest-facing rules: then write a compliant one and report it. |
+| `product.seo_title` | About 50–60 characters (max 255), in the store's pattern: `<Product> in Nepal - <concrete benefit>`, for example `CapCut Pro in Nepal - Premium Video Editing Features`. Guest-facing: same rules as the description. |
+| `product.seo_description` | About 140–160 characters (max 500). Distinct from the description. Mentions Nepal. Guest-facing: same rules as the description; no unverified claims or prices. |
 | `product.category_slugs` | An existing product's own categories when the item belongs to it. Otherwise the categories similar products use (see the catalog query), then any existing category whose `type` is `null` or equal to `product.type`, or a category you declare (see Categories). Max 20. `[]` only when nothing fits. |
 | `variant.name` | Follow the pattern the product's existing variants use, or for a new product the store's pattern: `<Product title> - <duration>`, with a compact duration (`1M`, `3M`, `6M`, `12M`, `24M`, `30D`, `7D`) or the plan label for undated offers. Add a qualifier in parentheses only when it tells plans apart, the way the store does: `(Link)`, `(Pro)`, `(Upgrade)`, `(Admin Account)`, `(Panel, 500 Seats)`. Never reuse a name another variant of the same product already has. Max 255. |
 | `variant.validity_months` | **Digital only.** Whole months 1–120 when the duration is exact. The store counts **30 days as 1 month**, 60D as 2, 90D as 3, 180D as 6 and 365D as 12, like its existing `30D` variants. Use `null` for other day counts (7D, 15D), lifetime, ranges and unclear durations. Warranty length is not validity. |
@@ -121,6 +121,25 @@ Work product by product. Group the supplier's items that are plans or durations 
 | `variant.hidden_description` | Members-only terms, written from the supplier's product page in plain English. See the next section. |
 | `guide` | See Guides. |
 
+## Guest-facing copy
+
+`product.description`, `product.seo_title` and `product.seo_description` are shown to every visitor, signed in or not, and to search engines. Write them as the official listing of a genuine product: polished, trustworthy and accurate, so that the brand itself would find the listing appropriate.
+
+- **One paragraph, two to four sentences:** what the product is, what it lets the buyer do, and the core capabilities that make it worth having. Lead with the value. Take the capabilities from what the brand officially offers and the features `supplier_description` lists; never invent one.
+- Use the brand's official product and plan names and capitalization. Describe the product, not the deal.
+- **Never mention or hint at**, in any wording:
+  - how the order is fulfilled or activated: links, invites, codes, keys, credentials, the kind of account the buyer gets (shared, private, separate, personal, fresh, ready-made, "on one account"), "your own email", upgrades, seats, VPNs, delivery times;
+  - where the store gets it: suppliers, resellers, wholesale, partners, sources;
+  - warranty, replacement or refund terms;
+  - prices, discounts, savings, promotions, coupons, "cheap" or "affordable", or how a low price is possible;
+  - anything that suggests an unofficial route: education or student accounts used to unlock a plan, regions chosen for price, workarounds, cracked or modded software, bypasses;
+  - stock, availability or anything internal to the store.
+- What a buyer needs from that list goes in the members-only fields: `variant.hidden_description` (terms, shown after sign-in) and the guide (after purchase).
+- Variant names and `variant.details` of digital products are members-only too: guests see only the product and its lowest price ("Starting at"), never the variants. So delivery qualifiers that tell plans apart, such as `(Link)`, `(Key)` or `(Invite)`, are fine in variant names. Physical and service variants are public, so keep theirs to the plan itself.
+- `suppliers:validate-batch` and the upload refuse a description or SEO field that names these things (`app/Services/CatalogImport/GuestCopyGuard.php` lists the phrases). That check is a safety net; the rules above are the standard.
+
+Good: "Spotify Premium brings ad-free music and podcasts with offline downloads, unlimited skips and high-quality audio across phone, desktop, speakers and TV. Build playlists, follow artists and pick up where you left off on any device."
+Bad: "Spotify Premium upgrade on your own email at a fraction of the price. Instant delivery with full warranty." (fulfillment method, price mechanics, delivery and warranty)
 ## 4. Members-only terms
 
 `variant.hidden_description` is shown only after sign-in, on digital products, as the variant's terms: what the buyer receives, how it is delivered, how to activate or log in, what it needs, the warranty and the usage rules. It is the buyer's whole after-purchase briefing, so it must carry every fact from the supplier's product page that a buyer needs, written so a non-native English reader understands it at once. **A variant's terms replace the product's own members-only details** on the storefront; they are not added to them.
@@ -216,7 +235,7 @@ When an item's identity, duration or terms are unclear, write conservative copy,
 
 1. Parse it as JSON. Confirm the item count and every `key`, `name`, `cost_credits` and `in_stock` match the export exactly. Compare the two files programmatically, not by eye.
 2. Check consistency programmatically: items with the same `product.title` share the same `type`, `description`, SEO fields and `category_slugs`; no title is a new spelling of an existing product's title; no two variant names repeat within one product, counting the catalog's existing variants; `validity_months` is `null` on every non-digital item.
-3. Search it for `TODO`, supplier names, coin names, Markdown, HTML and blank lines inside descriptions. Search every `hidden_description` and guide for what the plain-English rules drop: emojis, `@` handles, links other than official product sites, lines in ALL CAPS, prices and stock counts.
+3. Search it for `TODO`, supplier names, coin names, Markdown, HTML and line breaks inside descriptions. Read every description and SEO field against [Guest-facing copy](#guest-facing-copy): nothing about fulfillment, activation, sources, warranty, discounts or unofficial routes. Search every `hidden_description` and guide for what the plain-English rules drop: emojis, `@` handles, links other than official product sites, lines in ALL CAPS, prices and stock counts.
 4. Read the terms of a few items against their `supplier_description`: every fact a buyer needs is there, nothing is added, and each line reads as plain English.
 5. In the Kharidai checkout, run:
 

@@ -83,7 +83,11 @@ it('rejects an upload that breaks the import schema', function (array $item, str
 
     expect(ImportBatch::query()->count())->toBe(0);
 })->with([
-    'description over one paragraph' => [importItem(['product' => ['title' => 'ReelBox', 'description' => "One.\n\nTwo."]]), 'Item 1: keep the description to one paragraph. Put the rest in variant.hidden_description or the guide.'],
+    'description over one paragraph' => [importItem(['product' => ['title' => 'ReelBox', 'description' => "One.\n\nTwo."]]), 'Item 1: keep the description to one paragraph with no line breaks. Put the rest in variant.hidden_description or the guide.'],
+    'description that says how the order is fulfilled' => [importItem(['product' => ['title' => 'ReelBox', 'description' => 'ReelBox Premium unlocks every film once you open the invite link.']]), 'Item 1: product.description is public, so it must not reveal how it is delivered or activated ("invite link"). Keep it to what the product is and does; put delivery, activation, warranty and usage notes in the members-only terms.'],
+    'description that names a supplier or price mechanics' => [importItem(['product' => ['title' => 'ReelBox', 'description' => 'Cheap ReelBox Premium from a trusted supplier.']]), 'Item 1: product.description is public, so it must not reveal where the store sources it ("supplier"), or discount or promotion mechanics ("cheap"). Keep it to what the product is and does; put delivery, activation, warranty and usage notes in the members-only terms.'],
+    'SEO description with warranty terms' => [importItem(['product' => ['title' => 'ReelBox', 'description' => 'ReelBox streams films.', 'seo_description' => 'Get ReelBox in Nepal with a full 1-month warranty.']]), 'Item 1: product.seo_description is public, so it must not reveal warranty terms ("warranty"). Keep it to what the product is and does; put delivery, activation, warranty and usage notes in the members-only terms.'],
+    'description with a single line break' => [importItem(['product' => ['title' => 'ReelBox', 'description' => "One.\nTwo."]]), 'Item 1: keep the description to one paragraph with no line breaks. Put the rest in variant.hidden_description or the guide.'],
     'zero price' => [importItem(['cost_credits' => '0']), 'Item 1: cost_credits must be more than 0.'],
     'day-based validity as a fraction of a month' => [importItem(['variant' => ['name' => 'QuillNote - 45D', 'validity_months' => 1.5]]), 'Item 1: validity_months must be a whole number of months. Leave day-based durations null.'],
     'validity on a service' => [importItem(['product' => ['title' => 'OrbitShield Setup', 'type' => 'service', 'description' => 'Router setup.'], 'variant' => ['name' => 'OrbitShield Setup - 3M', 'validity_months' => 3]]), 'Item 1: validity_months only applies to digital products, not service.'],
@@ -922,3 +926,69 @@ it('rejects a category declared twice under two spellings', function () {
         ->assertJsonPath('passed', false)
         ->assertJsonPath('errors.0.messages', ['The categories list declares the same category twice: streamings.']);
 });
+
+it('adds a proposed new product to the catalog product of the same title instead of a second one', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $product = Product::factory()->create(['title' => 'ChatGPT']);
+    $item = pendingImportItem($supplier, [
+        'decision' => ImportItemDecision::NewProduct,
+        'payload' => [...importItem(['name' => 'GPT PRO 1M']), 'product' => ['title' => ' chatgpt ', 'type' => 'digital', 'description' => 'Chat assistant.'], 'variant' => ['name' => 'ChatGPT Pro - 1M', 'details' => null, 'hidden_description' => null]],
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect(Product::query()->count())->toBe(1)
+        ->and($product->variants()->sole()->name)->toBe('ChatGPT Pro - 1M')
+        ->and($item->refresh()->status)->toBe(ImportItemStatus::Applied);
+});
+
+it('links a proposed variant the product already has instead of adding a duplicate', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $variant = ProductVariant::factory()->for(Product::factory()->create(['title' => 'ChatGPT']))->create(['name' => 'ChatGPT Plus - 1M']);
+    $item = pendingImportItem($supplier, [
+        'decision' => ImportItemDecision::NewVariant,
+        'target_product_id' => $variant->product_id,
+        'payload' => [...importItem(['name' => 'GPT PLUS 1M']), 'variant' => ['name' => 'chatgpt plus - 1m', 'details' => null, 'hidden_description' => null]],
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect(ProductVariant::query()->count())->toBe(1)
+        ->and(SupplierOffer::query()->sole()->product_variant_id)->toBe($variant->id);
+});
+
+it('never adds new plans to a product the catalog reset retired', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    WalletTopUp::factory()->for($supplier)->create();
+    $retired = Product::factory()->hidden()->create(['title' => 'ChatGPT']);
+    $item = pendingImportItem($supplier, [
+        'decision' => ImportItemDecision::NewProduct,
+        'payload' => [...importItem(['name' => 'GPT PLUS 1M']), 'product' => ['title' => 'ChatGPT', 'type' => 'digital', 'description' => 'Chat assistant.']],
+    ]);
+
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch))->assertRedirect();
+
+    expect(Product::query()->count())->toBe(2)
+        ->and($retired->variants()->count())->toBe(0);
+});
+
+it('accepts official product copy whose brand names only resemble the restricted wording', function (string $title, string $description) {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $item = importItem(['product' => ['title' => $title, 'description' => $description, 'seo_title' => "{$title} in Nepal - Official Premium Features"]]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.imports.store'), ['supplier_id' => Supplier::factory()->create()->id, 'file' => importFile([$item])])
+        ->assertSessionHasNoErrors();
+
+    expect(ImportBatch::query()->count())->toBe(1);
+})->with([
+    'messaging premium' => ['Telegram Premium', 'Telegram Premium doubles upload limits, adds faster downloads, voice-to-text and exclusive stickers, and removes ads from public channels.'],
+    'VPN brand' => ['NordVPN', 'NordVPN encrypts your connection on up to ten devices, with threat protection that blocks malware, trackers and intrusive ads.'],
+    'education edition' => ['Canva', 'Canva for Education gives classrooms premium templates, brand kits and AI design tools for presentations, posters and video.'],
+    'family plan' => ['Microsoft 365', 'Microsoft 365 Family brings Word, Excel, PowerPoint and Outlook to up to six people, each with 1 TB of OneDrive cloud storage.'],
+]);

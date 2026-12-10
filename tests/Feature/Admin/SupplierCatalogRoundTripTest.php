@@ -1,6 +1,8 @@
 <?php
 
+use App\Enums\CatalogEnrichmentTrigger;
 use App\Enums\SupplierCatalogExportStatus;
+use App\Models\CatalogEnrichment;
 use App\Models\Category;
 use App\Models\ImportBatch;
 use App\Models\Supplier;
@@ -361,4 +363,32 @@ it('puts an export back in the queue while another run holds the scanner account
     $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
 
     expect($export->refresh()->status)->toBe(SupplierCatalogExportStatus::Ready);
+});
+
+it('enriches a finished export with AI on its own when AI is set up', function () {
+    config(['ai.providers.anthropic.key' => 'test-key', 'enrichment.enabled' => true]);
+    $supplier = buttonKeyedSupplier();
+    supplierBotLists('Netflix Premium', '3', 'cHJvZHVjdDo0Mg==');
+    SupplierCatalogExport::factory()->for($supplier)->create(['full_catalog' => true, 'requested_by' => $this->admin->id]);
+
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    $run = CatalogEnrichment::query()->sole();
+    expect($run->trigger)->toBe(CatalogEnrichmentTrigger::Export)
+        ->and($run->isOfExport())->toBeTrue()
+        ->and($run->requested_by)->toBe($this->admin->id)
+        ->and($run->items_total)->toBe(1);
+});
+
+it('asks the AI for a proposal when a scan finds a new item', function () {
+    config(['ai.providers.anthropic.key' => 'test-key', 'enrichment.enabled' => true]);
+    $supplier = buttonKeyedSupplier();
+    supplierBotLists('Netflix Premium', '3', 'cHJvZHVjdDo0Mg==');
+
+    $this->artisan('suppliers:scan', ['supplier' => $supplier->id])->assertSuccessful();
+
+    $run = CatalogEnrichment::query()->sole();
+    expect(ImportBatch::query()->count())->toBe(1)
+        ->and($run->trigger)->toBe(CatalogEnrichmentTrigger::NewItems)
+        ->and(array_column($run->items, 'key'))->toBe(['btn:cHJvZHVjdDo0Mg==']);
 });

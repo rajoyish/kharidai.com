@@ -2,7 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\CatalogEnrichmentTrigger;
+use App\Enums\SupplierCatalogExportStatus;
 use App\Models\Supplier;
+use App\Services\CatalogImport\CatalogEnricher;
 use App\Services\CatalogImport\SupplierBatchExporter;
 use App\Services\Telegram\Scanner\ScanSupplier;
 use Illuminate\Console\Attributes\Description;
@@ -16,17 +19,25 @@ use Illuminate\Console\Command;
  * supplier per run, the one waiting longest: a scan can take minutes, and
  * shared hosting must never run several at once. A catalog export requested
  * in Admin → Imports is a scan too, so it takes that run's turn first.
+ *
+ * Both hand over to AI enrichment when it is set up: a finished export is
+ * enriched as a whole, and new items a scan leaves waiting get a proposal.
  */
 #[Signature('suppliers:scan {supplier? : Supplier id} {--due : Scan the supplier most overdue, if any} {--dry-run : Show what the scan reads without changing anything}')]
 #[Description('Scan supplier Telegram bots for prices and stock.')]
 class ScanSuppliers extends Command
 {
-    public function handle(ScanSupplier $scanner, SupplierBatchExporter $exporter): int
+    public function handle(ScanSupplier $scanner, SupplierBatchExporter $exporter, CatalogEnricher $enricher): int
     {
         if ($this->option('due')) {
             if (($export = $exporter->claimNext()) !== null) {
                 $exporter->run($export);
                 $this->components->info("{$export->supplier->name}: export ".$export->status->label().'.');
+
+                // Step 2 follows on its own; when AI is off, the manual steps remain.
+                if ($export->status === SupplierCatalogExportStatus::Ready) {
+                    $enricher->request($export->supplier, $export->requester, CatalogEnrichmentTrigger::Export);
+                }
 
                 return self::SUCCESS;
             }
@@ -63,6 +74,9 @@ class ScanSuppliers extends Command
 
             return self::SUCCESS;
         }
+
+        // New items, from this scan or forwarded since, get an AI proposal.
+        $enricher->requestNewItems($supplier);
 
         $this->components->info(sprintf(
             '%s: %d items read, %d changed, %d now out of stock%s.',

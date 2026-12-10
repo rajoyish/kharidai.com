@@ -16,7 +16,10 @@ and approves. Seeders are not used for supplier data.
   name, ticker or "coin" in any text. The importer rewrites coin names anyway;
   do not rely on it.
 - `product.description` is **one paragraph**, plain text, under 600
-  characters. It is public.
+  characters, guest-facing: a pitch of the product's value as an official
+  listing would put it. No fulfillment, activation, sourcing, warranty,
+  discount or unofficial-route wording (see the `enrich-supplier-export`
+  skill's "Guest-facing copy"; the upload refuses it).
 - Everything else for the buyer (login steps, activation, redeem codes,
   warranty terms) goes in `variant.hidden_description`, which only logged-in
   buyers see, or in `guide` (created unpublished).
