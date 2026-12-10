@@ -52,7 +52,8 @@ class ScanSupplier
     }
 
     /**
-     * The supplier that has waited longest for a scan, if any is due.
+     * The supplier whose scan was asked for with "Scan now", else the one
+     * that has waited longest, if any is due.
      */
     public function nextDue(): ?Supplier
     {
@@ -60,6 +61,8 @@ class ScanSupplier
             ->where('scan_enabled', true)
             ->where(fn ($query) => $query->whereNull('next_scan_at')->orWhere('next_scan_at', '<=', now()))
             ->where(fn ($query) => $query->whereNull('scan_paused_until')->orWhere('scan_paused_until', '<=', now()))
+            // "Scan now" goes ahead of scans that are merely overdue.
+            ->orderByRaw('scan_requested_at is null')
             ->orderByRaw('next_scan_at is not null')
             ->orderBy('next_scan_at')
             ->get()
@@ -76,7 +79,7 @@ class ScanSupplier
         $reason = match (true) {
             ! $supplier->isScannable() => 'Set the bot username and a scan recipe first.',
             ! $supplier->scan_enabled => 'Switch on "Scan this supplier" first.',
-            $supplier->scan_paused_until?->isFuture() === true => 'Telegram paused scanning until '.$supplier->scan_paused_until->utc()->format('Y-m-d H:i').' UTC.',
+            $supplier->scan_paused_until?->isFuture() === true => 'Telegram paused scanning until '.$supplier->scan_paused_until->setTimezone(config('app.shop_timezone'))->format(config('app.shop_time_format')).'.',
             default => $this->blockedReason(),
         };
 
@@ -84,7 +87,7 @@ class ScanSupplier
             return $reason;
         }
 
-        $supplier->forceFill(['next_scan_at' => now()])->save();
+        $supplier->forceFill(['next_scan_at' => now(), 'scan_requested_at' => now()])->save();
 
         return null;
     }
@@ -113,6 +116,12 @@ class ScanSupplier
             return [...$outcome, 'error_code' => 'SCANNER_OFF', 'error' => $blocked];
         }
 
+        // A real scan is shown running on the supplier page; dry runs belong
+        // to exports, which track their own progress.
+        if (! $dryRun) {
+            $supplier->forceFill(['scan_started_at' => now()])->save();
+        }
+
         $recipe = (array) $supplier->scan_recipe;
         $run = $this->process->run([
             'mode' => 'collect',
@@ -131,6 +140,10 @@ class ScanSupplier
         // Another run holds the account: nothing happened, so nothing is
         // recorded or alerted, and the supplier stays due for the next tick.
         if (! $run['ok'] && $run['error_code'] === ScannerProcess::BUSY) {
+            if (! $dryRun) {
+                $supplier->forceFill(['scan_started_at' => null])->save();
+            }
+
             return [...$outcome, 'error_code' => ScannerProcess::BUSY, 'error' => $run['error']];
         }
 
@@ -158,6 +171,9 @@ class ScanSupplier
         $supplier->forceFill([
             'last_scanned_at' => now(),
             'next_scan_at' => $this->nextScanAt(),
+            'last_scan_seconds' => $supplier->scan_started_at === null ? null : (int) $supplier->scan_started_at->diffInSeconds(now(), true),
+            'scan_requested_at' => null,
+            'scan_started_at' => null,
             'last_scan_error_code' => null,
             'last_scan_error' => null,
             'last_scan_error_at' => null,
@@ -198,6 +214,8 @@ class ScanSupplier
         } else {
             $supplier->forceFill([
                 'next_scan_at' => $this->nextScanAt(),
+                'scan_requested_at' => null,
+                'scan_started_at' => null,
                 'scan_paused_until' => $isFloodWait ? now()->addSeconds(($waitSeconds ?? 0) + 60) : $supplier->scan_paused_until,
                 'last_scan_error_code' => mb_substr($code, 0, 40),
                 'last_scan_error' => mb_substr($message, 0, 500),

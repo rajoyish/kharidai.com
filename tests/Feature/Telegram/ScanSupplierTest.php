@@ -75,6 +75,46 @@ it('applies price and stock to linked offers and re-picks the supplier', functio
         ->and(app(ScannerSessionStore::class)->session())->toBe('refreshed-session');
 });
 
+it('records how long a requested scan took and marks it finished', function () {
+    $supplier = scannableSupplier();
+    $supplier->forceFill(['scan_requested_at' => now()])->save();
+    Process::fake(['*' => function () {
+        test()->travel(75)->seconds();
+
+        return Process::result(output: (string) json_encode(botSaid('Netflix - 2.50')));
+    }]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    $supplier->refresh();
+    expect($supplier->last_scan_seconds)->toBe(75)
+        ->and($supplier->scan_requested_at)->toBeNull()
+        ->and($supplier->scan_started_at)->toBeNull();
+});
+
+it('scans a supplier asked for with "Scan now" before ones that are only overdue', function () {
+    $overdue = scannableSupplier();
+    $overdue->forceFill(['next_scan_at' => now()->subHours(3)])->save();
+    $requested = scannableSupplier();
+    app(ScanSupplier::class)->requestScan($requested);
+
+    expect(app(ScanSupplier::class)->nextDue()?->id)->toBe($requested->id);
+});
+
+it('marks a requested scan finished when it fails', function () {
+    $supplier = scannableSupplier();
+    $supplier->forceFill(['scan_requested_at' => now(), 'last_scan_seconds' => 40])->save();
+    fakeScanner([['type' => 'error', 'code' => 'RECIPE_MISMATCH', 'message' => 'No button matches the click in step 2.']]);
+
+    app(ScanSupplier::class)->scan($supplier);
+
+    $supplier->refresh();
+    expect($supplier->last_scan_error_code)->toBe('RECIPE_MISMATCH')
+        ->and($supplier->scan_requested_at)->toBeNull()
+        ->and($supplier->scan_started_at)->toBeNull()
+        ->and($supplier->last_scan_seconds)->toBe(40);
+});
+
 it('sends secrets to the scanner over stdin, never on the command line', function () {
     $supplier = scannableSupplier();
     fakeScanner([botSaid('Netflix - 2.50')]);

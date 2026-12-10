@@ -179,7 +179,35 @@ it('queues a scan for the next scheduler run', function () {
 
     $supplier->refresh();
     expect($supplier->next_scan_at?->isFuture())->toBeFalse()
+        ->and($supplier->scan_requested_at)->not->toBeNull()
         ->and($supplier->scan_paused_until)->toBeNull();
+});
+
+it('shows a requested scan queued for the next tick, then running against the last run', function () {
+    $this->travelTo(now()->setTime(10, 2));
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create(['scan_requested_at' => now(), 'last_scan_seconds' => 90]);
+
+    $this->actingAs($admin)->get(route('admin.suppliers.show', $supplier))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('automation.scanner.task.status', 'pending')
+            ->where('automation.scanner.task.starts_at', now()->setTime(10, 5)->toIso8601String())
+            ->where('automation.scanner.task.expected_seconds', 90));
+
+    $supplier->forceFill(['scan_started_at' => now()])->save();
+
+    $this->actingAs($admin)->get(route('admin.suppliers.show', $supplier))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('automation.scanner.task.status', 'running')
+            ->where('automation.scanner.task.started_at', now()->toIso8601String()));
+});
+
+it('stops showing a scan that died mid-run as running', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create(['scan_started_at' => now()->subHour()]);
+
+    $this->actingAs($admin)->get(route('admin.suppliers.show', $supplier))
+        ->assertInertia(fn (Assert $page) => $page->where('automation.scanner.task', null));
 });
 
 it('keeps a Telegram flood wait when a manual scan is requested', function () {
@@ -199,7 +227,7 @@ it('keeps a Telegram flood wait when a manual scan is requested', function () {
         ->assertRedirect()
         ->assertSessionHas('inertia.flash_data.toast', [
             'type' => 'error',
-            'message' => 'Telegram paused scanning until '.$pausedUntil->utc()->format('Y-m-d H:i').' UTC.',
+            'message' => 'Telegram paused scanning until '.$pausedUntil->setTimezone('Asia/Kathmandu')->format('j M Y, g:i A').'.',
         ]);
 
     $supplier->refresh();

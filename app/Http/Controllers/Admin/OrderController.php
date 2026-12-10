@@ -128,7 +128,7 @@ class OrderController extends Controller
                     ->all(),
                 'placed_on' => $order->created_at?->toFormattedDateString(),
                 'deleted_ago' => $order->deleted_at?->diffForHumans(),
-                'deleted_at' => $order->deleted_at?->toDayDateTimeString(),
+                'deleted_at' => $order->deleted_at?->copy()->setTimezone(config('app.shop_timezone'))->format(config('app.shop_time_format')),
             ]);
 
         return Inertia::render('Admin/Orders/Deleted', [

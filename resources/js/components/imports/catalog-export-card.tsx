@@ -26,7 +26,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDayTime } from '@/lib/dates';
 
 export type ExportSupplier = {
     id: number;
@@ -68,14 +68,6 @@ const statusVariant = {
     ready: 'success',
     failed: 'danger',
 } as const;
-
-const timestamp = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
 
 /**
  * Step 1: read a supplier's bot and download its catalog as an import file
@@ -268,14 +260,14 @@ function ExportSummary({ entry }: { entry: CatalogExport }) {
         <>
             {entry.status === 'pending' && entry.requested_at && (
                 <p className="text-xs text-muted-foreground">
-                    Requested {timestamp.format(new Date(entry.requested_at))}
+                    Requested {formatShopDayTime(new Date(entry.requested_at))}
                     {entry.requester_name && ` by ${entry.requester_name}`}
                 </p>
             )}
             {entry.status === 'running' && entry.started_at && (
                 <p className="text-xs text-muted-foreground">
                     Scanning since{' '}
-                    {timestamp.format(new Date(entry.started_at))}
+                    {formatShopDayTime(new Date(entry.started_at))}
                 </p>
             )}
             {entry.status === 'failed' && (
@@ -292,7 +284,7 @@ function ExportSummary({ entry }: { entry: CatalogExport }) {
                     {' · '}
                     {entry.file.full_catalog ? 'full catalog' : 'partial'}
                     {entry.file.read_at &&
-                        ` · read ${timestamp.format(new Date(entry.file.read_at))}`}
+                        ` · read ${formatShopDayTime(new Date(entry.file.read_at))}`}
                 </p>
             )}
         </>

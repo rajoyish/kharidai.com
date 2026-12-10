@@ -24,7 +24,7 @@ class NoticeController extends Controller
                 'title' => $notice->title,
                 'body' => $notice->body,
                 'is_published' => $notice->published_at !== null,
-                'published_at' => $notice->published_at?->toDayDateTimeString(),
+                'published_at' => $notice->published_at?->copy()->setTimezone(config('app.shop_timezone'))->format(config('app.shop_time_format')),
                 'author' => $notice->author?->name,
                 'dismissed_count' => $notice->dismissed_by_count,
                 'created_at' => $notice->created_at?->toFormattedDateString(),

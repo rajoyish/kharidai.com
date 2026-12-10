@@ -2,6 +2,7 @@ import { useForm, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { formatShopTime } from '@/lib/dates';
 import type { PageProps } from '@/types';
 
 interface SupportChatProps {
@@ -157,14 +158,7 @@ export function SupportChat({ order, postUrl }: SupportChatProps) {
                                         ? 'Support Admin'
                                         : 'Customer'
                                     : 'You'}{' '}
-                                -{' '}
-                                {new Date(msg.created_at).toLocaleTimeString(
-                                    [],
-                                    {
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                    },
-                                )}
+                                - {formatShopTime(msg.created_at)}
                             </span>
                             <div
                                 className={`max-w-[80%] rounded-2xl px-4 py-2 ${

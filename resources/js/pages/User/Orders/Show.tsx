@@ -35,6 +35,7 @@ import { ValidityBadge } from '@/components/validity-badge';
 import { VariantOptionBadges } from '@/components/variant-option-badges';
 import type { SelectedOptions } from '@/components/variant-option-badges';
 import { formatNpr } from '@/lib/currency';
+import { formatShopDateTime } from '@/lib/dates';
 
 type Order = OrderRefund & {
     id: number;
@@ -207,7 +208,7 @@ export default function OrderShow({ order }: { order: Order }) {
                         />
                     </h1>
                 }
-                description={`Placed on ${new Date(order.created_at).toLocaleString()}`}
+                description={`Placed on ${formatShopDateTime(order.created_at)}`}
                 actions={
                     <div className="flex items-center gap-3">
                         <ProratedRefundBadge

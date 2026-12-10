@@ -62,11 +62,12 @@ export function EnrichLocallyCard({
                     files, open your coding agent in the kharidai.com
                     repository, and paste the prompt. The agent reads the local
                     catalog first, so its titles, variant names, categories and
-                    members-only terms match what the store already sells. It
-                    leaves every <code>key</code>, <code>name</code>,{' '}
-                    <code>cost_credits</code> and <code>in_stock</code> as
-                    exported, and ends with a review plan: the decision to pick
-                    for each item.
+                    members-only terms match what the store already sells, and
+                    writes the terms from each supplier&apos;s product page in
+                    plain English. It leaves every <code>key</code>,{' '}
+                    <code>name</code>, <code>cost_credits</code> and{' '}
+                    <code>in_stock</code> as exported, and ends with a review
+                    plan: the decision to pick for each item.
                 </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5">
@@ -175,6 +176,8 @@ function setupPrompt(entry: CatalogExport | undefined): string {
         '',
         "My local database is a fresh import of production. Before writing anything, read it as the skill's step 1 describes: this supplier's existing offers, every product and variant, the categories, the terms presets and the house style. Run read-only queries only.",
         "Match every item to the live catalog: reuse an existing product's exact title, type, description and categories, follow its variant naming, keep members-only terms that the product or a terms preset already covers null, and never add a duplicate of a product or guide that already exists.",
+        '',
+        "Each item's supplier_description is the supplier's own product page. Use it as the source for the product description, the members-only terms (variant.hidden_description) and the guide, as the skill's section 4 describes. Carry over every fact a buyer needs after purchase: what they receive and its format, delivery, requirements such as region, VPN or device limits, activation steps, warranty and rules. Rewrite them in plain English: short sentences, one fact per line, correct spelling, no emojis, no ALL CAPS. Drop the supplier's name, handles, contact lines, prices, stock counts, hype and links other than the product's own official site, write \"Contact us\" where the buyer needs help, and never add a fact the page does not state.",
         '',
         `Write the result to ~/Downloads/${enrichedName}. Leave the downloaded files unchanged and keep both out of the repository.`,
         'Keep every key, name, cost_credits and in_stock exactly as exported, and keep every item.',

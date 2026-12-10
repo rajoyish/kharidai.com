@@ -7,6 +7,7 @@ use App\Enums\PriceRounding;
 use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Controller;
 use App\Models\Supplier;
+use App\Services\CatalogImport\SupplierBatchExporter;
 use App\Services\Telegram\Scanner\RecipeParser;
 use App\Services\Telegram\Scanner\ScanSupplier;
 use Illuminate\Http\JsonResponse;
@@ -63,7 +64,35 @@ class SupplierAutomationController extends Controller
                 'error' => $supplier->last_scan_error,
                 'error_at' => $supplier->last_scan_error_at?->toIso8601String(),
                 'blocked_reason' => app(ScanSupplier::class)->blockedReason(),
+                'task' => self::scanTask($supplier),
             ],
+        ];
+    }
+
+    /**
+     * The scan "Scan now" asked for, while it is queued or running, in the
+     * shape the admin's progress bars take; null once it has finished.
+     *
+     * A start older than the scanner's time limit is a run that died without
+     * reporting back, so it no longer counts as running.
+     *
+     * @return array{status: 'pending'|'running', requested_at: string|null, starts_at: string|null, started_at: string|null, expected_seconds: int|null}|null
+     */
+    private static function scanTask(Supplier $supplier): ?array
+    {
+        $isRunning = $supplier->scan_started_at !== null
+            && $supplier->scan_started_at->isAfter(now()->subSeconds((int) config('telegram.scanner.timeout_seconds') + 60));
+
+        if (! $isRunning && $supplier->scan_requested_at === null) {
+            return null;
+        }
+
+        return [
+            'status' => $isRunning ? 'running' : 'pending',
+            'requested_at' => $supplier->scan_requested_at?->toIso8601String(),
+            'starts_at' => $supplier->scan_requested_at === null ? null : SupplierBatchExporter::startsAt($supplier->scan_requested_at)->toIso8601String(),
+            'started_at' => $isRunning ? $supplier->scan_started_at->toIso8601String() : null,
+            'expected_seconds' => $supplier->last_scan_seconds,
         ];
     }
 

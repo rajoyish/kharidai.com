@@ -25,6 +25,7 @@ import {
     TimelineTime,
     TimelineTitle,
 } from '@/components/ui/timeline';
+import { formatShopDateTime } from '@/lib/dates';
 import {
     markNotificationRead,
     notifyNotificationsChanged,
@@ -59,10 +60,7 @@ export type PaginatedNotifications = {
 };
 
 function formatTimestamp(value: string): string {
-    return new Date(value).toLocaleString(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    });
+    return formatShopDateTime(value);
 }
 
 export function NotificationsView({

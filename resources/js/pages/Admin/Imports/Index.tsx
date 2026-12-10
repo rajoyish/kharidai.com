@@ -21,7 +21,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDayTime } from '@/lib/dates';
 
 type BatchRow = {
     id: number;
@@ -34,14 +34,6 @@ type BatchRow = {
     creator_name: string | null;
     created_at: string;
 };
-
-const createdAt = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
 
 const BATCH_STATUS_VARIANTS = {
     pending: 'warning',
@@ -142,7 +134,7 @@ export default function ImportsIndex({
                                             </Badge>
                                         </TableCell>
                                         <TableCell className="whitespace-nowrap">
-                                            {createdAt.format(
+                                            {formatShopDayTime(
                                                 new Date(batch.created_at),
                                             )}
                                         </TableCell>

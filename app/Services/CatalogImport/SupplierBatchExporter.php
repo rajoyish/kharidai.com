@@ -60,7 +60,7 @@ class SupplierBatchExporter
 
         $reason = match (true) {
             ! $supplier->isScannable() => 'Set the bot username and a scan recipe on the supplier page first.',
-            $supplier->scan_paused_until?->isFuture() === true => 'Telegram paused scanning this supplier until '.$supplier->scan_paused_until->utc()->format('Y-m-d H:i').' UTC.',
+            $supplier->scan_paused_until?->isFuture() === true => 'Telegram paused scanning this supplier until '.$supplier->scan_paused_until->setTimezone(config('app.shop_timezone'))->format(config('app.shop_time_format')).'.',
             $current !== null && $current->status === SupplierCatalogExportStatus::Running && ! $this->isStale($current) => 'This supplier is being scanned for an export right now. Wait for it to finish.',
             default => $this->scanner->blockedReason(),
         };

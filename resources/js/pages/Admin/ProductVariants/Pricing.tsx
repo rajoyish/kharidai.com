@@ -66,7 +66,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { formatNpr } from '@/lib/currency';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDateTime } from '@/lib/dates';
 import {
     formatCredits,
     formatRate,
@@ -135,15 +135,6 @@ type Paginated<T> = {
 const PAGED_LISTS = ['snapshots', 'purchases'];
 
 const today = () => new Date().toISOString().slice(0, 10);
-
-const recordedAt = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
 
 function Stat({
     label,
@@ -831,7 +822,7 @@ export default function VariantPricing({
                                         return (
                                             <TableRow key={snapshot.id}>
                                                 <TableCell className="whitespace-nowrap">
-                                                    {recordedAt.format(
+                                                    {formatShopDateTime(
                                                         Date.parse(
                                                             snapshot.recorded_at,
                                                         ),
