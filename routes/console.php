@@ -71,12 +71,12 @@ Schedule::command('mail:prune-dispatches')
 | Supplier scanner. Each run scans at most one supplier (the most overdue), so
 | a slow supplier bot cannot stack scans on shared hosting. runInBackground
 | keeps a multi-minute scan from holding up the rest of the minute's schedule;
-| the 95-minute lock outlasts the scanner's own limit, 20 minutes for a scan and
-| 90 for a catalog export that opens every product's page.
+| the 125-minute lock outlasts the scanner's own limit, 60 minutes for a scan
+| and 120 for a catalog export that opens every product's page.
 */
 Schedule::command('suppliers:scan', ['--due'])
     ->everyFiveMinutes()
-    ->withoutOverlapping(95)
+    ->withoutOverlapping(125)
     ->runInBackground();
 
 /*

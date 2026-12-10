@@ -35,7 +35,7 @@ class SupplierBatchExporter
      * itself is stopped after telegram.scanner.details_timeout_seconds) and
      * can be asked for again.
      */
-    public const STALE_AFTER_MINUTES = 100;
+    public const STALE_AFTER_MINUTES = 130;
 
     /**
      * How often the scheduler runs `suppliers:scan --due`, which takes a
