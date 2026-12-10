@@ -86,6 +86,18 @@ type ItemPayload = {
         cost_credits?: string;
         in_stock?: boolean;
     };
+    /** How review consolidation grouped this item with the other waiting items. */
+    consolidation?: {
+        role:
+            | 'product'
+            | 'variant'
+            | 'link'
+            | 'duplicate'
+            | 'cheaper'
+            | 'undecided';
+        product: string;
+        note: string | null;
+    };
     /** The AI's proposal, when AI enrichment wrote this item's listing. */
     ai?: {
         decision: string;
@@ -93,6 +105,15 @@ type ItemPayload = {
         note: string | null;
         model: string | null;
     };
+};
+
+const consolidationLabel: Record<string, (product: string) => string> = {
+    product: (product) => `New product “${product}”; its other plans join it`,
+    variant: (product) => `Variant of “${product}”`,
+    link: (product) => `Existing variant of “${product}”`,
+    duplicate: () => 'Duplicate of a cheaper offer from this supplier',
+    cheaper: () => 'Cheaper duplicate from this supplier',
+    undecided: (product) => `Grouped under “${product}”`,
 };
 
 const aiDecisionLabel: Record<string, string> = {
@@ -363,6 +384,18 @@ function SupplierSummary({ item }: { item: Item }) {
                 {' · '}
                 {payload.in_stock ? 'in stock' : 'out of stock'}
             </div>
+            {payload.consolidation && (
+                <p className="text-xs break-words text-muted-foreground">
+                    <span className="font-medium text-foreground">
+                        Grouping:
+                    </span>{' '}
+                    {consolidationLabel[payload.consolidation.role]?.(
+                        payload.consolidation.product,
+                    )}
+                    {payload.consolidation.note &&
+                        `. ${payload.consolidation.note}`}
+                </p>
+            )}
             {payload.ai && (
                 <p className="text-xs break-words text-muted-foreground">
                     <span className="font-medium text-foreground">AI:</span>{' '}
@@ -799,6 +832,16 @@ function DecisionForm({
                     label="Product to add the variant to"
                 />
             )}
+
+            {form.data.decision === 'new_variant' &&
+                form.data.target_product_id === '' &&
+                item.payload.product && (
+                    <p className="text-xs text-muted-foreground">
+                        No catalog product chosen: it becomes a variant of the
+                        new product “{item.payload.product.title}”, created by
+                        whichever of its items is approved first.
+                    </p>
+                )}
 
             {item.is_sold_out && (
                 <p className="text-xs text-muted-foreground">

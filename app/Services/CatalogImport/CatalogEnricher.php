@@ -95,6 +95,7 @@ class CatalogEnricher
         private readonly EnrichmentAlerts $alerts,
         private readonly ImportBatchSchema $schema,
         private readonly ImportBatchBuilder $builder,
+        private readonly CatalogConsolidator $consolidator,
     ) {}
 
     /**
@@ -463,16 +464,21 @@ class CatalogEnricher
     }
 
     /**
-     * Mark every waiting new item of the run with the AI's proposal, and set
-     * its decision when no admin has chosen one and the proposal still holds:
-     * a link needs its variant, a new variant its product.
+     * Mark every waiting new item of the run with the AI's proposal, then
+     * consolidate (CatalogConsolidator), the same step an uploaded file gets.
      *
-     * @return int How many items got a decision.
+     * The AI's own decision is kept where it matched an item to the catalog
+     * by meaning, which names alone cannot: a link to an existing variant,
+     * or a new variant of an existing product. Grouping new products and
+     * removing duplicate variants is left to the consolidator, so both ways
+     * of enriching propose the same thing. An admin's decision is never
+     * changed.
+     *
+     * @return int How many items have a decision afterwards.
      */
     private function prefillDecisions(CatalogEnrichment $run): int
     {
         $plan = collect($run->review_plan ?? [])->keyBy('key');
-        $prefilled = 0;
 
         $waiting = ImportBatchItem::query()
             ->where('kind', ImportItemKind::New)
@@ -481,60 +487,30 @@ class CatalogEnricher
             ->whereHas('batch', fn ($query) => $query->where('supplier_id', $run->supplier_id)->where('status', ImportBatchStatus::Pending))
             ->get();
 
-        /** @var array<string, string> $claimed variant => the supplier item that already takes it */
-        $claimed = [];
-
-        foreach ($waiting->sortBy('id') as $item) {
+        foreach ($waiting as $item) {
             $proposal = $plan[$item->supplier_item_key];
-            $note = $proposal['note'];
-            $decision = $item->decision === null ? $this->decisionFor($proposal['decision'], $proposal['target_id'] ?? null) : null;
-            $variant = $this->proposedVariant($item, $proposal['decision'], $proposal['target_id'] ?? null);
-
-            // One supplier can sell a variant only once, so a second item of
-            // the same offering would fail on approval: the admin picks.
-            if ($decision !== null && $variant !== null && isset($claimed[$variant])) {
-                $note = trim(($note ?? '').' Same variant as "'.$claimed[$variant].'" from this supplier, so no decision was filled in: keep the better offer and skip the other.');
-                $decision = null;
-            }
-
-            if ($variant !== null) {
-                $claimed[$variant] ??= (string) $item->payload['name'];
-            }
-
-            $update = ['payload' => [...$item->payload, 'ai' => [
+            $payload = [...$item->payload, 'ai' => [
                 'decision' => $proposal['decision'],
                 'target' => $proposal['target'],
-                'note' => $note,
+                'note' => $proposal['note'],
                 'model' => $run->model,
                 'enrichment_id' => $run->id,
-            ]]];
+            ]];
+            $update = ['payload' => $payload];
+            $decision = $this->consolidator->isOpen($item) ? $this->decisionFor($proposal['decision'], $proposal['target_id'] ?? null) : null;
 
             if ($decision !== null && in_array($decision['decision'], $item->allowedDecisions(), true)) {
-                $update = [...$update, ...$decision];
-                $prefilled++;
+                unset($payload['consolidation']);
+                $payload['auto'] = ['decision' => $decision['decision']->value, 'target_product_id' => $decision['target_product_id'], 'target_variant_id' => $decision['target_variant_id']];
+                $update = ['payload' => $payload, ...$decision];
             }
 
             $item->update($update);
         }
 
-        return $prefilled;
-    }
+        $this->consolidator->consolidate();
 
-    /**
-     * Which catalog variant an item would end up on once approved: the linked
-     * variant, or the product and variant name it proposes. Null when the
-     * decision names no variant.
-     */
-    private function proposedVariant(ImportBatchItem $item, string $decision, ?int $targetId): ?string
-    {
-        $variantName = mb_strtolower(trim((string) ($item->payload['variant']['name'] ?? '')));
-
-        return match (true) {
-            $decision === 'link' && $targetId !== null => "variant:{$targetId}",
-            $decision === 'new_variant' && $targetId !== null && $variantName !== '' => "product:{$targetId}|{$variantName}",
-            $decision === 'new_product' && $variantName !== '' => 'title:'.mb_strtolower(trim((string) ($item->payload['product']['title'] ?? ''))).'|'.$variantName,
-            default => null,
-        };
+        return ImportBatchItem::query()->whereIn('id', $waiting->modelKeys())->whereNotNull('decision')->count();
     }
 
     /**
@@ -548,7 +524,6 @@ class CatalogEnricher
         return match (true) {
             $decision === 'link' && $targetId !== null && ProductVariant::query()->whereKey($targetId)->exists() => ['decision' => ImportItemDecision::Link, 'target_variant_id' => $targetId, 'target_product_id' => null],
             $decision === 'new_variant' && $targetId !== null && Product::query()->whereKey($targetId)->exists() => ['decision' => ImportItemDecision::NewVariant, 'target_variant_id' => null, 'target_product_id' => $targetId],
-            $decision === 'new_product' => ['decision' => ImportItemDecision::NewProduct, 'target_variant_id' => null, 'target_product_id' => null],
             default => null,
         };
     }

@@ -1,5 +1,11 @@
-import { Link } from '@inertiajs/react';
-import { show as showImport } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { Link, router } from '@inertiajs/react';
+import { Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import {
+    destroy as destroyImport,
+    show as showImport,
+} from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { AiEnrichCard } from '@/components/imports/ai-enrich-card';
 import type {
     AiEnrichmentStatus,
@@ -18,6 +24,7 @@ import { PaginationLinks } from '@/components/pagination-links';
 import type { PaginationLink } from '@/components/pagination-links';
 import { SeoHead } from '@/components/seo-head';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
     Table,
     TableBody,
@@ -63,6 +70,8 @@ export default function ImportsIndex({
     aiEnrichment: AiEnrichmentStatus;
     categories: CategoryReference[];
 }) {
+    const [batchToDelete, setBatchToDelete] = useState<BatchRow | null>(null);
+
     return (
         <>
             <SeoHead title="Imports" />
@@ -91,7 +100,16 @@ export default function ImportsIndex({
 
                     <CheckUploadCard suppliers={suppliers} />
 
-                    <h2 className="text-lg font-semibold">4. Review batches</h2>
+                    <div className="flex flex-col gap-1">
+                        <h2 className="text-lg font-semibold">
+                            4. Review batches
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            Rejected batches are deleted automatically after 7
+                            days and applied ones after 30. Batches waiting for
+                            review are kept until you approve or reject them.
+                        </p>
+                    </div>
                     <Table>
                         <TableHeader>
                             <TableRow>
@@ -101,13 +119,16 @@ export default function ImportsIndex({
                                 <TableHead>Items</TableHead>
                                 <TableHead>Status</TableHead>
                                 <TableHead>Created</TableHead>
+                                <TableHead>
+                                    <span className="sr-only">Actions</span>
+                                </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {batches.data.length === 0 ? (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={6}
+                                        colSpan={7}
                                         className="text-center text-muted-foreground"
                                     >
                                         No batches yet.
@@ -152,6 +173,20 @@ export default function ImportsIndex({
                                                 new Date(batch.created_at),
                                             )}
                                         </TableCell>
+                                        <TableCell className="text-right">
+                                            {batch.status !== 'pending' && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    aria-label={`Delete batch #${batch.id}`}
+                                                    onClick={() =>
+                                                        setBatchToDelete(batch)
+                                                    }
+                                                >
+                                                    <Trash2 />
+                                                </Button>
+                                            )}
+                                        </TableCell>
                                     </TableRow>
                                 ))
                             )}
@@ -164,6 +199,21 @@ export default function ImportsIndex({
                     />
                 </div>
             </PagePanel>
+
+            {batchToDelete && (
+                <ConfirmDialog
+                    title={`Delete batch #${batchToDelete.id}?`}
+                    description={`The ${batchToDelete.status_label.toLowerCase()} batch from ${batchToDelete.supplier_name} and its ${batchToDelete.items_count} items are removed for good. The catalog does not change: approved products stay, and skipped items stay skipped.`}
+                    confirmLabel="Delete batch"
+                    onOpenChange={(open) => !open && setBatchToDelete(null)}
+                    onConfirm={() =>
+                        router.delete(destroyImport.url(batchToDelete.id), {
+                            preserveScroll: true,
+                            onFinish: () => setBatchToDelete(null),
+                        })
+                    }
+                />
+            )}
         </>
     );
 }

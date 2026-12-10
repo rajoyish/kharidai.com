@@ -229,11 +229,13 @@ class ImportBatchController extends Controller
         $validated = $request->validate([
             'decision' => ['required', Rule::enum(ImportItemDecision::class)->only($item->allowedDecisions())],
             'target_variant_id' => ['nullable', 'required_if:decision,link', 'integer', 'exists:product_variants,id'],
-            'target_product_id' => ['nullable', 'required_if:decision,new_variant', 'integer', 'exists:products,id'],
+            // With no product chosen, an item that proposes its own product
+            // becomes a variant of that new product (see CatalogConsolidator).
+            'target_product_id' => ['nullable', Rule::requiredIf(fn (): bool => $request->input('decision') === ImportItemDecision::NewVariant->value && blank($item->payload['product']['title'] ?? null)), 'integer', 'exists:products,id'],
             'manual_npr_per_credit' => 'nullable|numeric|gt:0|max:99999999',
         ], [
             'target_variant_id.required_if' => 'Choose the variant to link to.',
-            'target_product_id.required_if' => 'Choose the product to add the variant to.',
+            'target_product_id.required' => 'Choose the product to add the variant to.',
             ...($item->kind === ImportItemKind::New && $item->isSoldOut()
                 ? ['decision.enum' => 'This item is sold out at the supplier, so it cannot be added to the catalog yet. Link it to an existing variant or skip it.']
                 : []),
@@ -242,7 +244,7 @@ class ImportBatchController extends Controller
         $item->update([
             'decision' => $validated['decision'],
             'target_variant_id' => $validated['decision'] === ImportItemDecision::Link->value ? $validated['target_variant_id'] : ($item->kind === ImportItemKind::New ? null : $item->target_variant_id),
-            'target_product_id' => $validated['decision'] === ImportItemDecision::NewVariant->value ? $validated['target_product_id'] : null,
+            'target_product_id' => $validated['decision'] === ImportItemDecision::NewVariant->value ? ($validated['target_product_id'] ?? null) : null,
             'pricing_override' => filled($validated['manual_npr_per_credit'] ?? null)
                 ? ['cost_basis' => CostBasis::Manual->value, 'manual_npr_per_credit' => (string) $validated['manual_npr_per_credit']]
                 : null,
@@ -323,6 +325,21 @@ class ImportBatchController extends Controller
         $this->toast($counts['failed'] > 0 ? 'error' : 'success', $message);
 
         return redirect()->back();
+    }
+
+    /**
+     * Delete a finished batch and its items. The catalog is not touched:
+     * approved changes stay, and skipped items stay remembered on their
+     * supplier offers.
+     */
+    public function destroy(ImportBatch $import): RedirectResponse
+    {
+        abort_unless($import->canBeDeleted(), 409, 'A batch waiting for review is rejected, not deleted.');
+
+        $import->delete();
+        $this->toast('success', "Batch #{$import->id} deleted. The catalog did not change.");
+
+        return redirect()->route('admin.imports.index');
     }
 
     public function reject(Request $request, ImportBatch $import): RedirectResponse

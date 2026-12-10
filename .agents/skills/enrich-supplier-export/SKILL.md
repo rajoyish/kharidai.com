@@ -80,6 +80,22 @@ ORDER BY c.slug
 SELECT id, name, body, match_validity_months, match_name_contains FROM terms_presets ORDER BY id
 ```
 
+**Products other suppliers already have waiting for review**: new products proposed in pending batches. Treat them like catalog products: reuse a proposal's exact title, type, description, SEO fields and category slugs, and an exact variant name for the same offering.
+
+```sql
+SELECT JSON_UNQUOTE(JSON_EXTRACT(i.payload, '$.product.title')) title,
+       JSON_UNQUOTE(JSON_EXTRACT(i.payload, '$.product.type')) type,
+       JSON_UNQUOTE(JSON_EXTRACT(i.payload, '$.variant.name')) variant,
+       JSON_UNQUOTE(JSON_EXTRACT(i.payload, '$.product.category_slugs')) category_slugs
+FROM import_batch_items i
+JOIN import_batches b ON b.id = i.import_batch_id
+WHERE b.status = 'pending' AND i.status = 'pending' AND i.kind = 'new'
+  AND JSON_EXTRACT(i.payload, '$.product.title') IS NOT NULL
+ORDER BY title, variant
+```
+
+**Product aliases**: names that mean one catalog product, in `config/enrichment.php` under `product_aliases` (read it with `php artisan config:show enrichment.product_aliases`). Always title the product with the name on the right.
+
 **House style**: read a few recent products' copy before writing your own.
 
 ```sql
@@ -103,19 +119,34 @@ Matching is by meaning, not spelling. "CHATGPT PLUS 1 MONTH" and "ChatGPT Plus -
 
 Never give a new product the title of an existing one. Approval would create a second product with the same name, which the admin then has to merge by hand.
 
+### Canonical names
+
+After upload the server consolidates every waiting item, from every supplier (`CatalogConsolidator`). It groups items by product title and variant name, ignoring case, punctuation and spacing, with durations read the store's way (1 year = 12M, 30 days = 1M) and aliases mapped to their canonical title:
+
+- Items with one product title become **one product**: the catalog's, or one **New product** with every other item a **New variant** of it.
+- Items with one variant name under it become **one variant**. Another supplier's item becomes a second offer of that variant, and the store buys from the cheapest. A second item of the same supplier is skipped when it costs more.
+
+So the exact words decide what is merged. The same offering gets the same title and variant name everywhere, and different offerings must not share them:
+
+- **Product title**: the brand's official name for the service a shopper buys, without the tier: `ChatGPT`, `Spotify`, `CapCut`, `Google AI`, `Amazon Prime`, `Wapio WhatsApp API`. Use the canonical title of any alias.
+- **Variant name**: `<Product title> <Tier> - <duration>`, with the product title exactly as written, then the tier or plan when there is one, a hyphen and a compact duration (`1M`, `3M`, `6M`, `12M`, `24M`, `36M`, `7D`, `1D`). An undated plan ends with its amount or plan label: `Muse AI - 1B Tokens`, `ChatGPT Business - 5 Seats`. For an alias product the variant starts with the canonical title: `Google AI Pro - 3M`, never `Gemini Pro - 3M`.
+- **Qualifiers in parentheses** only separate this variant from another one of the same tier and duration, in the catalog, the waiting proposals or this file, that a buyer would choose between: `(Link)` next to `(Account)`, `(Family Key)` next to `(Individual Key)`. A product's only variant of a tier and duration has none. Never add warranty, stock or supplier words to make a name unique.
+- **The same offering listed twice by one supplier** gets the identical name on both items. Never invent a difference to keep both: the server keeps the cheaper.
+- **A label left off by mistake** splits one offering in two: "Adobe Express - 12M" from one supplier next to "Adobe Express - 12M (Link)" from another stays two variants. Review flags such a pair as possibly the same, but name them identically in the first place.
+
 ## 3. Fill in each item
 
 Work product by product. Group the supplier's items that are plans or durations of the same offering, such as "Netflix 1M" and "Netflix 3M", so that they share one product.
 
 | Field | Rule |
 | --- | --- |
-| `product.title` | An existing product's exact title when the item belongs to it. Otherwise the verified brand and product or edition name, official capitalization. No duration, warranty, stock words, supplier shorthand or price. **Identical (same `title` and `type`) for every plan of one product**, because approval groups variants by it. Max 255. |
+| `product.title` | An existing or waiting product's exact title when the item belongs to it. Otherwise the brand's canonical name without the tier (see [Canonical names](#canonical-names)), official capitalization. No duration, warranty, stock words, supplier shorthand or price. **Identical (same `title` and `type`) for every plan of one product**, because approval groups variants by it. Max 255. |
 | `product.type` | `digital` (accounts, subscriptions, keys), `physical` or `service`. Usually `digital`. An existing product's type when it belongs to one. |
 | `product.description` | **Required.** The guest-facing pitch: follow [Guest-facing copy](#guest-facing-copy) exactly. One paragraph, max 600 characters, no line breaks, never starting with `TODO:`, in the tone of the house-style query. Same text for every plan of the product; for an existing product, its description, unless that text breaks the guest-facing rules: then write a compliant one and report it. |
 | `product.seo_title` | About 50–60 characters (max 255), in the store's pattern: `<Product> in Nepal - <concrete benefit>`, for example `CapCut Pro in Nepal - Premium Video Editing Features`. Guest-facing: same rules as the description. |
 | `product.seo_description` | About 140–160 characters (max 500). Distinct from the description. Mentions Nepal. Guest-facing: same rules as the description; no unverified claims or prices. |
 | `product.category_slugs` | An existing product's own categories when the item belongs to it. Otherwise the categories similar products use (see the catalog query), then any existing category whose `type` is `null` or equal to `product.type`, or a category you declare (see Categories). Max 20. `[]` only when nothing fits. |
-| `variant.name` | Follow the pattern the product's existing variants use, or for a new product the store's pattern: `<Product title> - <duration>`, with a compact duration (`1M`, `3M`, `6M`, `12M`, `24M`, `30D`, `7D`) or the plan label for undated offers. Add a qualifier in parentheses only when it tells plans apart, the way the store does: `(Link)`, `(Pro)`, `(Upgrade)`, `(Admin Account)`, `(Panel, 500 Seats)`. Never reuse a name another variant of the same product already has. Max 255. |
+| `variant.name` | The exact name of the catalog or waiting variant when the item is the same offering. Otherwise `<Product title> <Tier> - <duration>` as [Canonical names](#canonical-names) describes, with a compact duration (`1M`, `3M`, `6M`, `12M`, `24M`, `36M`, `7D`) or the plan label for undated offers, and a qualifier in parentheses only when it tells two otherwise equal plans apart: `(Link)`, `(Upgrade)`, `(Admin Account)`, `(Panel, 500 Seats)`. Never give a different offering a name another variant of the same product already has. Max 255. |
 | `variant.validity_months` | **Digital only.** Whole months 1–120 when the duration is exact. The store counts **30 days as 1 month**, 60D as 2, 90D as 3, 180D as 6 and 365D as 12, like its existing `30D` variants. Use `null` for other day counts (7D, 15D), lifetime, ranges and unclear durations. Warranty length is not validity. |
 | `variant.details` | One short line a buyer sees before buying, in the style existing variants use (for example `4K \| 6 Screen`), saying what differs between plans: seats, region, tier, delivery. Or `null`. Max 2000. |
 | `variant.hidden_description` | Members-only terms, written from the supplier's product page in plain English. See the next section. |
@@ -243,6 +274,8 @@ When an item's identity, duration or terms are unclear, write conservative copy,
    php artisan suppliers:validate-batch <file>.enriched.json --supplier=<supplier id>
    ```
 
+   With `--supplier` it then previews review: the recommendation each new item will get once uploaded, by product, after consolidation with every waiting batch. Read it. One product should show one **New product** at most, and every **Skip** of a duplicate should be the pricier listing. A product split in two, or two plans merged into one variant, means a title or variant name needs fixing in the file.
+
    Fix every error and re-run until it passes. Notices about categories to be created or matched, and warnings about sold-out items, are expected. A warning about unknown keys means a key was changed: restore it from the export. The command checks categories against your **local** database, which is a production import, so the result holds for the live site too.
 6. Without the checkout, tell the admin to choose the file in **Admin → Imports → step 3**, which runs the same check before anything is uploaded.
 
@@ -251,7 +284,7 @@ When an item's identity, duration or terms are unclear, write conservative copy,
 Give the admin, briefly:
 
 - the path of the enriched file, and the database freshness result you used;
-- **the review plan**: one line per in-stock item that is not already linked, with the decision to pick and its target, for example `Spotify Premium - 12M → Link → Spotify Premium · Spotify Premium - 12M (variant 31)`, `Grok Plus - 90D → New variant → Grok Plus (product 21)`, `Notion Plus - 12M → New product`;
+- **the review plan**, from the preview: per product, the one **New product** (or the catalog product it joins), its variants, the items that join another supplier's variant, and the duplicates that will be skipped, with their prices;
 - for each new product: its variants (name, validity), categories, and which terms come from the product, a preset rule, or the file;
 - items whose terms you wrote from the supplier's product page, counted, and those with no product page (`supplier_description: null`), listed, since their terms could not be checked;
 - facts on a product page that contradicted the item name or each other, and what you kept;

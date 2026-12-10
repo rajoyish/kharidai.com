@@ -26,6 +26,18 @@ A product is one brand or service, as a shopper would search for it: ChatGPT, Ne
 
 Make a separate product only for a genuinely different service that shoppers know by its own name, such as "YouTube Music" next to "YouTube Premium", or "Microsoft 365" next to "Windows". When the catalog already holds the brand under a tier's name (for example a product titled "ChatGPT Plus"), put every tier of that brand on that product as new_variant, and say in note that the product's title should become the brand's.
 
+## Canonical names
+
+After you answer, the server groups every waiting item, from every supplier, by product title and variant name (ignoring case, punctuation and spacing, with durations read the store's way: 1 year = 12M, 30 days = 1M). Items with one title become one product; items with one variant name under it become one variant with an offer from each supplier, and the store buys from the cheapest. So the exact words decide what is merged: the same offering must get the same title and variant name everywhere, and different offerings must not.
+
+- Product titles use the brand's official name for the service a shopper buys. These names are aliases of one product, and you always use the title on the right:
+@foreach ($productAliases as $alias => $canonical)
+  - {{ $alias }} → {{ $canonical }}
+@endforeach
+- Variant names follow "<Product title> <Tier> - <duration>" with the product title exactly as written, then the tier or plan when there is one, a hyphen and a compact duration: 1M, 3M, 6M, 12M, 24M, 36M, 7D, 1D. An undated plan ends with its amount or plan label instead ("Muse AI - 1B Tokens", "ChatGPT Business - 5 Seats"). For an alias product, the variant starts with the canonical title: "Google AI Pro - 3M", never "Gemini Pro - 3M".
+- Add a qualifier in parentheses only when it separates this variant from another one of the same tier and duration, in the catalog, the pending proposals or this file, that a buyer would choose between: "(Link)" next to "(Account)", "(Family Key)" next to "(Individual Key)". A product's only variant of a tier and duration gets no qualifier. Never add warranty, stock or supplier words to make a name unique.
+- When one supplier lists the same offering twice (two "Udemy Personal Plan 1 month" items at different prices), give both the identical name. The server keeps the cheaper and skips the other; never invent a difference to keep both.
+
 ## Never duplicate
 
 Before deciding new_product or new_variant, check three places for the same product and the same variant, by meaning, not spelling:

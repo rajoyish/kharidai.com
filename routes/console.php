@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BackupType;
+use App\Models\ImportBatch;
 use App\Services\Backups\BackupManager;
 use App\Services\CatalogImport\CatalogEnricher;
 use Illuminate\Foundation\Inspiring;
@@ -55,6 +56,13 @@ Schedule::command('queue:alert-failed')
 | shop sends leaves a row in it. Pruning keeps the rolling count a scan over a
 | week rather than over the site's whole history.
 */
+/*
+| Finished import batches. Rejected ones go after a week and applied ones
+| after a month (ImportBatch::prunable); waiting batches are never touched.
+*/
+Schedule::command('model:prune', ['--model' => [ImportBatch::class]])
+    ->dailyAt('03:20')
+    ->withoutOverlapping(5);
 Schedule::command('mail:prune-dispatches')
     ->dailyAt('03:10')
     ->withoutOverlapping(5);

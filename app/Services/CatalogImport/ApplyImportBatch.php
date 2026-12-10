@@ -32,6 +32,8 @@ use RuntimeException;
  *   item's override). Purchase-only instructions become an unpublished guide.
  *   Nothing is created from an item sold out at the supplier: it stays
  *   pending until a later scan or upload sees it back in stock.
+ *   A new-variant item with no target product is a plan of a product not in
+ *   the catalog yet: it joins that product, or creates it if it is first.
  *   Plans of one new product share it: a new-product item whose proposed
  *   title and type match a product this batch created, or one already in
  *   the catalog, becomes another variant of that product. A proposed
@@ -125,8 +127,8 @@ class ApplyImportBatch
                 ImportItemDecision::Skip => $this->skip($item),
                 ImportItemDecision::Apply => $this->recordChange($item),
                 ImportItemDecision::Link => $this->link($item, $this->targetVariant($item), $admin),
-                ImportItemDecision::NewVariant => $this->link($item, $this->variantFor($this->assertInStock($item), $this->targetProduct($item), $admin), $admin),
-                ImportItemDecision::NewProduct => $this->link($item, $this->variantFor($this->assertInStock($item), $this->productCreatedByBatchFor($item) ?? $this->existingProductFor($item) ?? $this->createProduct($item, $admin), $admin), $admin),
+                ImportItemDecision::NewVariant => $this->link($item, $this->variantFor($this->assertInStock($item), $item->target_product_id === null ? $this->proposedProduct($item, $admin) : $this->targetProduct($item), $admin), $admin),
+                ImportItemDecision::NewProduct => $this->link($item, $this->variantFor($this->assertInStock($item), $this->proposedProduct($item, $admin), $admin), $admin),
                 null => throw new RuntimeException('Choose what to do with this item.'),
             });
         } catch (RuntimeException $exception) {
@@ -136,7 +138,7 @@ class ApplyImportBatch
             return 'failed';
         }
 
-        if ($item->decision === ImportItemDecision::NewProduct && $variant !== null) {
+        if ($variant !== null && $this->joinsProposedProduct($item)) {
             $this->variantsBySignature[$this->proposedSignature($item)] ??= $variant->id;
         }
 
@@ -265,6 +267,24 @@ class ApplyImportBatch
     }
 
     /**
+     * The product a new-product item, or a variant of a product not in the
+     * catalog yet (see CatalogConsolidator), belongs to: the one this batch
+     * or the catalog already has under the proposed title, or a new one. So
+     * whichever item of the product is approved first creates it, and every
+     * later one joins it.
+     */
+    private function proposedProduct(ImportBatchItem $item, User $admin): Product
+    {
+        return $this->productCreatedByBatchFor($item) ?? $this->existingProductFor($item) ?? $this->createProduct($item, $admin);
+    }
+
+    private function joinsProposedProduct(ImportBatchItem $item): bool
+    {
+        return $item->decision === ImportItemDecision::NewProduct
+            || ($item->decision === ImportItemDecision::NewVariant && $item->target_product_id === null);
+    }
+
+    /**
      * A catalog product with the proposed title and type, so a new product
      * proposed again later, by another batch or supplier, joins it instead of
      * becoming a second product of the same name. Products retired by
@@ -357,7 +377,8 @@ class ApplyImportBatch
 
             $item->batch->items()
                 ->where('status', ImportItemStatus::Applied)
-                ->where('decision', ImportItemDecision::NewProduct)
+                ->where(fn ($query) => $query->where('decision', ImportItemDecision::NewProduct)
+                    ->orWhere(fn ($query) => $query->where('decision', ImportItemDecision::NewVariant)->whereNull('target_product_id')))
                 ->whereNotNull('target_variant_id')
                 ->orderBy('id')
                 ->get(['id', 'payload', 'target_variant_id'])

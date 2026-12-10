@@ -61,4 +61,29 @@ return [
 
     'retry_failed_after_hours' => (int) env('AI_ENRICHMENT_RETRY_FAILED_AFTER_HOURS', 6),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Product aliases
+    |--------------------------------------------------------------------------
+    |
+    | Other names suppliers and writers use for one catalog product, mapped to
+    | its canonical title. Review consolidation (CatalogConsolidator) files an
+    | item proposed under an alias on the canonical product, so one service
+    | never splits into two products. Matching ignores case and punctuation.
+    |
+    */
+
+    'product_aliases' => [
+        'Gemini' => 'Google AI',
+        'Google Gemini' => 'Google AI',
+        'Gemini AI' => 'Google AI',
+        'Open AI ChatGPT' => 'ChatGPT',
+        'Chat GPT' => 'ChatGPT',
+        'Spotify Premium' => 'Spotify',
+        'CapCut Pro' => 'CapCut',
+        'YouTube' => 'YouTube Premium',
+        'Microsoft Office' => 'Microsoft 365',
+        'Office 365' => 'Microsoft 365',
+    ],
+
 ];

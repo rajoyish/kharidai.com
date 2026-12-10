@@ -235,13 +235,13 @@ it('creates one hidden product from several plans, sharing categories, without r
         ->has('items', 3)
         ->where('items.1.payload.product.category_slugs', ['note-apps'])
         ->where('items.2.payload.variant.validity_months', null));
-    $this->patch(route('admin.imports.items.update', [$batch, $items['lp-1m']]), ['decision' => 'new_product'])->assertSessionHasNoErrors();
-    $this->patch(route('admin.imports.items.update', [$batch, $items['qn-30d']]), ['decision' => 'new_product'])->assertSessionHasNoErrors();
+    // Review proposes each product once; its other plan joins it as a variant.
+    expect($items['lp-1m']->decision)->toBe(ImportItemDecision::NewProduct)
+        ->and($items['lp-12m']->decision)->toBe(ImportItemDecision::NewVariant)
+        ->and($items['lp-12m']->target_product_id)->toBeNull()
+        ->and($items['qn-30d']->decision)->toBe(ImportItemDecision::NewProduct);
     $this->post(route('admin.imports.apply', $batch))->assertRedirect();
     $lumaPadProduct = Product::query()->where('title', 'LumaPad Pro')->sole();
-    expect($batch->refresh()->status)->toBe(ImportBatchStatus::Pending);
-    $this->patch(route('admin.imports.items.update', [$batch, $items['lp-12m']]), ['decision' => 'new_variant', 'target_product_id' => $lumaPadProduct->id])->assertSessionHasNoErrors();
-    $this->post(route('admin.imports.apply', $batch))->assertRedirect();
 
     expect($batch->refresh()->status)->toBe(ImportBatchStatus::Applied)
         ->and(Product::query()->count())->toBe(2)
@@ -393,7 +393,8 @@ it('links a new item to an existing variant, which then buys from the supplier',
 
 it('requires a target when linking or adding a variant', function (string $decision, string $field, string $message) {
     $admin = User::factory()->create(['is_admin' => true]);
-    $item = pendingImportItem(Supplier::factory()->create());
+    // A plain scan item proposes no product of its own.
+    $item = pendingImportItem(Supplier::factory()->create(), ['payload' => array_diff_key(importItem(['name' => 'NETFLIX 1M']), ['product' => true, 'variant' => true])]);
 
     $this->actingAs($admin)
         ->patch(route('admin.imports.items.update', [$item->batch, $item]), ['decision' => $decision])
@@ -567,6 +568,43 @@ it('rejects a batch without touching the catalog', function () {
         ->and(Product::query()->count())->toBe(0);
 });
 
+it('deletes a finished batch with its items, keeping what approval did and what it skipped', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create();
+    $item = pendingImportItem($supplier, ['supplier_item_key' => 'name:reelbox 1 month', 'decision' => ImportItemDecision::Skip]);
+    $this->actingAs($admin)->post(route('admin.imports.apply', $item->batch));
+
+    $this->actingAs($admin)->delete(route('admin.imports.destroy', $item->batch))->assertRedirect(route('admin.imports.index'));
+    $this->actingAs($admin)->post(route('admin.imports.store'), ['supplier_id' => $supplier->id, 'file' => importFile([importItem()], fullCatalog: false)]);
+
+    expect(ImportBatch::query()->count())->toBe(0)
+        ->and(ImportBatchItem::query()->count())->toBe(0)
+        ->and(SupplierOffer::query()->sole()->ignored_at)->not->toBeNull();
+});
+
+it('refuses to delete a batch that is waiting for review', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $item = pendingImportItem(Supplier::factory()->create());
+
+    $this->actingAs($admin)->delete(route('admin.imports.destroy', $item->batch))->assertConflict();
+
+    expect($item->batch->fresh())->not->toBeNull();
+});
+
+it('deletes finished batches once they are past their keeping time, never a waiting one', function () {
+    $batch = fn (ImportBatchStatus $status, int $daysAgo): ImportBatch => ImportBatch::factory()->for(Supplier::factory())->create(['status' => $status, 'updated_at' => now()->subDays($daysAgo)]);
+    $kept = [
+        $batch(ImportBatchStatus::Rejected, ImportBatch::KEEP_REJECTED_DAYS - 1),
+        $batch(ImportBatchStatus::Applied, ImportBatch::KEEP_APPLIED_DAYS - 1),
+        $batch(ImportBatchStatus::Pending, 365),
+    ];
+    $batch(ImportBatchStatus::Rejected, ImportBatch::KEEP_REJECTED_DAYS + 1);
+    $batch(ImportBatchStatus::Applied, ImportBatch::KEEP_APPLIED_DAYS + 1);
+
+    $this->artisan('model:prune', ['--model' => [ImportBatch::class]])->assertSuccessful();
+
+    expect(ImportBatch::query()->orderBy('id')->pluck('id')->all())->toBe(array_map(fn (ImportBatch $kept): int => $kept->id, $kept));
+});
 it('shows a batch with each new item\'s quote and suggestions', function () {
     $admin = User::factory()->create(['is_admin' => true]);
     $supplier = Supplier::factory()->create();
@@ -601,6 +639,7 @@ it('forbids non-admins from imports', function () {
 
     $this->actingAs($user)->get(route('admin.imports.index'))->assertForbidden();
     $this->actingAs($user)->post(route('admin.imports.apply', $item->batch))->assertForbidden();
+    $this->actingAs($user)->delete(route('admin.imports.destroy', $item->batch))->assertForbidden();
 });
 
 it('updates a new item already waiting for review with a later enriched upload', function () {
