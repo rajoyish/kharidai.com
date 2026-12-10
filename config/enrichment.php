@@ -50,7 +50,7 @@ return [
     'timeout_seconds' => (int) env('AI_ENRICHMENT_TIMEOUT_SECONDS', 180),
     'max_tokens' => (int) env('AI_ENRICHMENT_MAX_TOKENS', 32000),
     'attempts' => 2,
-    'max_items' => 300,
+    'max_items' => 600,
 
     /*
     | Runs start on their own after every export and every scan that leaves

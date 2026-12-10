@@ -108,6 +108,7 @@ export default [
             'node_modules',
             'public',
             'bootstrap/ssr',
+            'bootstrap/telegram-scanner',
             // Vendored agent-skill bundles (installed by `npx impeccable
             // install`). Three copies of the same third-party scripts, and not
             // ours to lint.

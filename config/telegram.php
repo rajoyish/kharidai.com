@@ -68,19 +68,19 @@ return [
         'script' => base_path('bootstrap/telegram-scanner/scanner.cjs'),
         'storage_path' => storage_path('app/private/telegram'),
 
-        'timeout_seconds' => 300,
+        'timeout_seconds' => 1200,
 
         // A catalog export also opens every product's own page for its
         // description, two unhurried clicks per product, so it gets longer.
         // The scheduler's lock on `suppliers:scan --due` (routes/console.php)
         // must outlast it.
-        'details_timeout_seconds' => 1800,
+        'details_timeout_seconds' => 5400,
         'memory_mb' => 128,
         'interval_minutes' => 60,
         'jitter_minutes' => 5,
         'min_delay_ms' => 2000,
         'max_delay_ms' => 5000,
-        'max_messages' => 300,
+        'max_messages' => 2000,
         'reply_wait_ms' => 15000,
 
         // Consecutive full scans an item must be missing from before it counts

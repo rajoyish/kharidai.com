@@ -29,12 +29,24 @@ type Limits = {
     reply_wait_ms: number;
 };
 
+type ButtonStyle = 'danger' | 'primary' | 'success';
+
+type Pages = { next: string; max?: number };
+
 /** Buttons to open one by one, and the button that returns to the list. */
-type Opener = { button: string; back?: string; max?: number };
+type Opener = {
+    button: string;
+    data?: string;
+    skip_styles?: ButtonStyle[];
+    back?: string;
+    max?: number;
+    pages?: Pages;
+    items?: Opener;
+};
 
 type Recipe = {
     steps?: ({ send: string } | { click: string })[];
-    pages?: { next: string; max?: number };
+    pages?: Pages;
     items?: Opener;
     details?: Opener;
 };
@@ -55,7 +67,21 @@ type Request = {
     with_details?: boolean;
 };
 
-type CollectedButton = { text: string; data: string | null };
+type CollectedButton = {
+    text: string;
+    data: string | null;
+    style?: ButtonStyle;
+};
+
+type StyledButton = {
+    button?: {
+        style?: {
+            bgDanger?: boolean;
+            bgPrimary?: boolean;
+            bgSuccess?: boolean;
+        };
+    };
+};
 
 type CollectedMessage = {
     id: number;
@@ -74,9 +100,88 @@ const SETTLE_MS = 1500;
 const DEFAULT_LIMITS: Limits = {
     min_delay_ms: 2000,
     max_delay_ms: 5000,
-    max_messages: 300,
+    max_messages: 2000,
     reply_wait_ms: 15000,
 };
+
+/** Poll backoff while waiting for a bot reply: fast on quick edits, gentle on slow ones. */
+const REPLY_POLL_MS = [250, 500, 1000] as const;
+
+function styleOf(button: StyledButton): ButtonStyle | undefined {
+    const style = button.button?.style;
+
+    if (style?.bgDanger) {
+        return 'danger';
+    }
+
+    if (style?.bgPrimary) {
+        return 'primary';
+    }
+
+    if (style?.bgSuccess) {
+        return 'success';
+    }
+
+    return undefined;
+}
+
+function markupSignature(message: Api.Message): string {
+    const markup = message.replyMarkup;
+
+    if (!(markup instanceof Api.ReplyInlineMarkup)) {
+        return '';
+    }
+
+    return markup.rows
+        .map((row) =>
+            row.buttons
+                .map((button) => {
+                    const data =
+                        'data' in button && button.data
+                            ? Buffer.from(button.data).toString('base64')
+                            : '';
+
+                    return `${button.text}\0${data}`;
+                })
+                .join('\x1f'),
+        )
+        .join('\x1e');
+}
+
+function pageFingerprint(message: Api.Message): string {
+    return `${message.message ?? ''}\x1d${markupSignature(message)}`;
+}
+
+function matchesOpener(
+    button: { text: string; data?: Buffer } & StyledButton,
+    textRegex: RegExp,
+    dataRegex: RegExp | null,
+    skipStyles: Set<ButtonStyle>,
+): boolean {
+    if (!textRegex.test(button.text)) {
+        return false;
+    }
+
+    if (dataRegex !== null) {
+        const decoded = button.data
+            ? Buffer.from(button.data).toString('utf8')
+            : '';
+
+        if (!dataRegex.test(decoded)) {
+            return false;
+        }
+    }
+
+    if (skipStyles.size > 0) {
+        const style = styleOf(button);
+
+        if (style !== undefined && skipStyles.has(style)) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 function emit(line: Record<string, unknown>): void {
     process.stdout.write(JSON.stringify(line) + '\n');
@@ -253,9 +358,13 @@ async function collect(request: Request): Promise<void> {
         edited?: Api.Message,
     ): Promise<Api.Message> => {
         const deadline = Date.now() + limits.reply_wait_ms;
+        let attempt = 0;
 
         while (Date.now() < deadline) {
-            await sleep(1000);
+            await sleep(
+                REPLY_POLL_MS[Math.min(attempt, REPLY_POLL_MS.length - 1)],
+            );
+            attempt++;
             const messages = await client.getMessages(bot, { limit: 5 });
             const editedNow = edited
                 ? editedVersion(
@@ -288,7 +397,16 @@ async function collect(request: Request): Promise<void> {
         current: Api.Message | undefined,
         edited: Api.Message,
     ): Api.Message | null {
-        if (!current || (current.editDate ?? 0) === (edited.editDate ?? 0)) {
+        if (!current) {
+            return null;
+        }
+
+        const editChanged = (current.editDate ?? 0) !== (edited.editDate ?? 0);
+        const contentChanged =
+            (current.message ?? '') !== (edited.message ?? '') ||
+            markupSignature(current) !== markupSignature(edited);
+
+        if (!editChanged && !contentChanged) {
             return null;
         }
 
@@ -343,12 +461,17 @@ async function collect(request: Request): Promise<void> {
 
     const buttonsOf = (message: Api.Message): CollectedButton[][] =>
         (message.buttons ?? []).map((row) =>
-            row.map((button) => ({
-                text: button.text,
-                data: button.data
-                    ? Buffer.from(button.data).toString('base64')
-                    : null,
-            })),
+            row.map((button) => {
+                const style = styleOf(button);
+
+                return {
+                    text: button.text,
+                    data: button.data
+                        ? Buffer.from(button.data).toString('base64')
+                        : null,
+                    ...(style ? { style } : {}),
+                };
+            }),
         );
 
     const record = (
@@ -429,47 +552,163 @@ async function collect(request: Request): Promise<void> {
         throw new RecipeError('The recipe has no steps.');
     }
 
-    let page: Api.Message | null = current;
-    const maxPages = recipe.pages?.max ?? 20;
+    const details =
+        request.with_details && recipe.details ? recipe.details : null;
 
-    for (
-        let pageNumber = 0;
-        page && pageNumber < maxPages && !truncated;
-        pageNumber++
-    ) {
+    await walkPages(current, recipe.pages, async (page, restorePage) => {
         record(page);
 
-        const latest = await openListing(page);
+        if (!recipe.items) {
+            return openDetails(page, restorePage);
+        }
 
-        page = recipe.pages ? await click(latest, recipe.pages.next) : null;
-    }
+        return openItems(page, recipe.items, restorePage);
+    });
 
     /**
-     * Read what a listing leads to: each item's message when the recipe opens
-     * items, and each product's own page when details are asked for. Returns
-     * the latest copy of the listing, so the caller turns the page from it.
+     * Walk every page of a listing, stopping on repeated pages or once there is
+     * no `next` button. Passes `restorePage` so `openEach` can return to the
+     * active page when a bot's `back` button resets pagination to page 1.
      */
-    async function openListing(listing: Api.Message): Promise<Api.Message> {
-        const details =
-            request.with_details && recipe.details ? recipe.details : null;
-        const openDetails = (message: Api.Message) =>
-            details
-                ? openEach(message, details, async (reply, target) => {
+    async function walkPages(
+        start: Api.Message,
+        pages: Pages | undefined,
+        visitPage: (
+            page: Api.Message,
+            restorePage: (current: Api.Message) => Promise<Api.Message>,
+        ) => Promise<Api.Message>,
+    ): Promise<Api.Message> {
+        let page: Api.Message | null = start;
+        let latest: Api.Message = start;
+        const maxPages = pages?.max ?? 20;
+        const nextRegex = pages ? pattern(pages.next) : null;
+        const visitedPages = new Set<string>();
+
+        for (
+            let pageNumber = 0;
+            page && pageNumber < maxPages && !truncated;
+            pageNumber++
+        ) {
+            const fp = pageFingerprint(page);
+
+            if (visitedPages.has(fp)) {
+                break;
+            }
+
+            visitedPages.add(fp);
+            await page.getButtons();
+            const hasNext =
+                nextRegex !== null &&
+                (page.buttons ?? [])
+                    .flat()
+                    .some((candidate) => nextRegex.test(candidate.text));
+
+            const restorePage = async (
+                current: Api.Message,
+            ): Promise<Api.Message> => {
+                if (
+                    pageNumber === 0 ||
+                    !pages ||
+                    pageFingerprint(current) === fp
+                ) {
+                    return current;
+                }
+
+                let cursor = current;
+
+                for (let step = 0; step < pageNumber; step++) {
+                    const next = await click(cursor, pages.next);
+
+                    if (!next) {
+                        return cursor;
+                    }
+
+                    cursor = next;
+
+                    if (pageFingerprint(cursor) === fp) {
+                        return cursor;
+                    }
+                }
+
+                return cursor;
+            };
+
+            latest = await visitPage(page, restorePage);
+
+            if (!pages || !hasNext || truncated) {
+                page = null;
+                break;
+            }
+
+            if (pageNumber > 0 && pageFingerprint(latest) !== fp) {
+                latest = await restorePage(latest);
+            }
+
+            page = await click(latest, pages.next);
+        }
+
+        return latest;
+    }
+
+    function openDetails(
+        message: Api.Message,
+        restorePage?: (current: Api.Message) => Promise<Api.Message>,
+    ): Promise<Api.Message> {
+        return details
+            ? openEach(
+                  message,
+                  details,
+                  async (reply, target) => {
                       record(reply, target, true);
 
                       return reply;
-                  })
-                : Promise.resolve(message);
+                  },
+                  restorePage,
+              )
+            : Promise.resolve(message);
+    }
 
-        if (!recipe.items) {
-            return openDetails(listing);
-        }
+    /**
+     * Open each matching item button of a listing, recursively stepping into
+     * sub-menus (`opener.items`), sub-pages (`opener.pages`), and product
+     * detail pages (`recipe.details`).
+     */
+    function openItems(
+        listing: Api.Message,
+        opener: Opener,
+        restorePage?: (current: Api.Message) => Promise<Api.Message>,
+    ): Promise<Api.Message> {
+        return openEach(
+            listing,
+            opener,
+            async (reply, target) => {
+                const visitReplyPage = async (
+                    page: Api.Message,
+                    restoreReplyPage: (
+                        current: Api.Message,
+                    ) => Promise<Api.Message>,
+                ): Promise<Api.Message> => {
+                    record(page, target);
 
-        return openEach(listing, recipe.items, async (reply, target) => {
-            record(reply, target);
+                    let after = page;
 
-            return openDetails(reply);
-        });
+                    if (opener.items) {
+                        after = await openItems(
+                            after,
+                            opener.items,
+                            restoreReplyPage,
+                        );
+                    }
+
+                    return openDetails(after, restoreReplyPage);
+                };
+
+                return opener.pages
+                    ? walkPages(reply, opener.pages, visitReplyPage)
+                    : visitReplyPage(reply, async (current) => current);
+            },
+            restorePage,
+        );
     }
 
     /**
@@ -489,12 +728,17 @@ async function collect(request: Request): Promise<void> {
             reply: Api.Message,
             target: CollectedButton,
         ) => Promise<Api.Message>,
+        restorePage?: (current: Api.Message) => Promise<Api.Message>,
     ): Promise<Api.Message> {
         await listing.getButtons();
         const regex = pattern(opener.button);
+        const dataRegex = opener.data ? pattern(opener.data) : null;
+        const skipStyles = new Set<ButtonStyle>(opener.skip_styles ?? []);
         const targets = (listing.buttons ?? [])
             .flat()
-            .filter((button) => regex.test(button.text))
+            .filter((button) =>
+                matchesOpener(button, regex, dataRegex, skipStyles),
+            )
             .slice(0, opener.max ?? 100)
             .map((button) => ({
                 text: button.text,
@@ -503,15 +747,8 @@ async function collect(request: Request): Promise<void> {
                     : null,
             }));
 
-        let current = listing;
-
-        for (const target of targets) {
-            if (truncated) {
-                break;
-            }
-
-            await current.getButtons();
-            const button = (current.buttons ?? [])
+        const findTarget = (message: Api.Message, target: CollectedButton) =>
+            (message.buttons ?? [])
                 .flat()
                 .find((candidate) =>
                     target.data !== null
@@ -521,13 +758,36 @@ async function collect(request: Request): Promise<void> {
                         : candidate.text === target.text,
                 );
 
+        let current = listing;
+
+        for (const target of targets) {
+            if (truncated) {
+                break;
+            }
+
+            await current.getButtons();
+            let button = findTarget(current, target);
+
+            if (!button && restorePage) {
+                current = await restorePage(current);
+                await current.getButtons();
+                button = findTarget(current, target);
+            }
+
             if (!button) {
                 // The listing `back` brought up has none of the buttons at
                 // all: it is not the listing, so the recipe no longer fits.
                 if (
                     !(current.buttons ?? [])
                         .flat()
-                        .some((candidate) => regex.test(candidate.text))
+                        .some((candidate) =>
+                            matchesOpener(
+                                candidate,
+                                regex,
+                                dataRegex,
+                                skipStyles,
+                            ),
+                        )
                 ) {
                     throw new RecipeError(
                         'An item button vanished from the listing after going back.',
