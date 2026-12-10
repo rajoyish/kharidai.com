@@ -95,7 +95,10 @@ class ScanSupplier
      * `supplier_description` to every item. That takes minutes per page of
      * products, so it is for exports only, never the scheduled scans.
      *
-     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool, supplier_title?: string|null, supplier_description?: string|null}>, updated: int, out_of_stock: int, batch_id: int|null}
+     * `truncated` is true when the bot was not read in full: a message cap
+     * was hit or a button vanished mid-scan, so the items are a subset.
+     *
+     * @return array{ok: bool, error_code: string|null, error: string|null, items: list<array{key: string, name: string, cost_credits: string|null, in_stock: bool, supplier_title?: string|null, supplier_description?: string|null}>, updated: int, out_of_stock: int, batch_id: int|null, truncated?: bool}
      */
     public function scan(Supplier $supplier, bool $dryRun = false, bool $withDetails = false): array
     {
@@ -137,18 +140,19 @@ class ScanSupplier
 
         $messages = (array) ($run['result']['messages'] ?? []);
         $items = $this->parser->parse($recipe, $messages);
+        $isTruncated = (bool) ($run['result']['truncated'] ?? false);
 
         if ($items === []) {
             return $this->fail($supplier, $outcome, 'RECIPE_MISMATCH', 'The recipe read no items from '.count($messages).' message(s). The supplier bot may have changed.', $dryRun);
         }
 
         if ($dryRun) {
-            return [...$outcome, 'ok' => true, 'items' => $withDetails ? $this->parser->withDetails($recipe, $items, $messages) : $items];
+            return [...$outcome, 'ok' => true, 'items' => $withDetails ? $this->parser->withDetails($recipe, $items, $messages) : $items, 'truncated' => $isTruncated];
         }
 
-        $outcome = [...$outcome, 'ok' => true, 'items' => $items];
+        $outcome = [...$outcome, 'ok' => true, 'items' => $items, 'truncated' => $isTruncated];
 
-        $isFullCatalog = ! ($run['result']['truncated'] ?? false);
+        $isFullCatalog = ! $isTruncated;
         $applied = $this->observations->apply($supplier, $items, $isFullCatalog, ImportBatchSource::Scan);
 
         $supplier->forceFill([

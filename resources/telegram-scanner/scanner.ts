@@ -228,6 +228,9 @@ async function collect(request: Request): Promise<void> {
     const collected: CollectedMessage[] = [];
     let truncated = false;
 
+    /** Some buttons could not be opened, so the result is not the whole catalog. */
+    let incomplete = false;
+
     /**
      * Every message of a reply the bot split in several, oldest first, by the
      * id of the one the scanner went on with. A long product description
@@ -489,9 +492,24 @@ async function collect(request: Request): Promise<void> {
                 );
 
             if (!button) {
-                throw new RecipeError(
-                    'An item button vanished from the listing after going back.',
-                );
+                // The listing `back` brought up has none of the buttons at
+                // all: it is not the listing, so the recipe no longer fits.
+                if (
+                    !(current.buttons ?? [])
+                        .flat()
+                        .some((candidate) => regex.test(candidate.text))
+                ) {
+                    throw new RecipeError(
+                        'An item button vanished from the listing after going back.',
+                    );
+                }
+
+                // Live bots reshuffle their menus while a scan runs: a
+                // category that sold out, or slid onto another page, is
+                // skipped, and the result is marked incomplete so nothing
+                // it would have listed counts as missing.
+                incomplete = true;
+                continue;
             }
 
             await pause();
@@ -521,7 +539,11 @@ async function collect(request: Request): Promise<void> {
     }
 
     saveSession(client);
-    emit({ type: 'result', messages: collected, truncated });
+    emit({
+        type: 'result',
+        messages: collected,
+        truncated: truncated || incomplete,
+    });
     await client.disconnect();
 }
 

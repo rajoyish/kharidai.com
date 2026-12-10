@@ -47,12 +47,12 @@ function buttonKeyedSupplier(): Supplier
     ]);
 }
 
-function supplierBotLists(string $name, string $price, string $buttonData): void
+function supplierBotLists(string $name, string $price, string $buttonData, bool $truncated = false): void
 {
     Process::fake(['*' => Process::result(output: (string) json_encode([
         'type' => 'result',
         'messages' => [['id' => 1, 'text' => "{$name}\nPrice: {$price}", 'buttons' => [], 'source_button' => ['text' => $name, 'data' => $buttonData]]],
-        'truncated' => false,
+        'truncated' => $truncated,
     ]))]);
 }
 
@@ -99,6 +99,20 @@ it('exports a supplier catalog through the scheduler and downloads it with keys 
             'guide' => null,
         ]],
     ]);
+});
+
+it('marks a full-catalog export partial when the scan could not read the whole bot', function () {
+    $supplier = buttonKeyedSupplier();
+    supplierBotLists('Netflix Premium', '3', 'cHJvZHVjdDo0Mg==', truncated: true);
+    SupplierCatalogExport::factory()->for($supplier)->create(['full_catalog' => true]);
+
+    $this->artisan('suppliers:scan', ['--due' => true])->assertSuccessful();
+
+    $export = SupplierCatalogExport::query()->sole();
+    $response = $this->actingAs($this->admin)->get(route('admin.imports.exports.download', $export));
+    expect($export->status)->toBe(SupplierCatalogExportStatus::Ready)
+        ->and($export->items_full_catalog)->toBeFalse()
+        ->and(json_decode($response->streamedContent(), true)['full_catalog'])->toBeFalse();
 });
 
 it('exports each product page whole, with its full name, from a listing that cuts names short', function () {
