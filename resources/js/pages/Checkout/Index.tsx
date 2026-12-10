@@ -1,6 +1,9 @@
 import { useForm } from '@inertiajs/react';
+import { useRef, useState } from 'react';
+
 import { process as processCheckout } from '@/actions/App/Http/Controllers/CheckoutController';
 import { FloatingContactActions } from '@/components/floating-contact-actions';
+import InputError from '@/components/input-error';
 import { PaymentOptionToggle } from '@/components/payment-option-toggle';
 import { SeoHead } from '@/components/seo-head';
 import { ShippingSelector } from '@/components/shipping-selector';
@@ -8,6 +11,10 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { formatNpr } from '@/lib/currency';
+import {
+    focusFirstInvalidField,
+    formatErrorAnnouncement,
+} from '@/lib/form-accessibility';
 
 type Product = {
     id: number;
@@ -72,6 +79,9 @@ export default function CheckoutIndex({
     itemsTotal: number;
     advanceTotal: number;
 }) {
+    const formRef = useRef<HTMLFormElement>(null);
+    const [errorAnnouncement, setErrorAnnouncement] = useState('');
+
     const { data, setData, post, processing, errors } = useForm({
         additional_data: '',
         shipping_zone_id: hasPhysicalItems
@@ -106,7 +116,15 @@ export default function CheckoutIndex({
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        post(processCheckout.url());
+        setErrorAnnouncement('');
+        post(processCheckout.url(), {
+            onError: (validationErrors) => {
+                setErrorAnnouncement(formatErrorAnnouncement(validationErrors));
+                requestAnimationFrame(() =>
+                    focusFirstInvalidField(formRef.current, validationErrors),
+                );
+            },
+        });
     };
 
     return (
@@ -119,9 +137,19 @@ export default function CheckoutIndex({
                     </h1>
 
                     <form
+                        ref={formRef}
                         onSubmit={handleSubmit}
                         className="grid grid-cols-1 gap-8 lg:grid-cols-3"
                     >
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className="sr-only"
+                        >
+                            {errorAnnouncement}
+                        </div>
+
                         <div className="space-y-8 lg:col-span-2">
                             {hasPhysicalItems && (
                                 <ShippingSelector
@@ -157,6 +185,15 @@ export default function CheckoutIndex({
                                     </Label>
                                     <Textarea
                                         id="additional_data"
+                                        name="additional_data"
+                                        aria-invalid={Boolean(
+                                            errors.additional_data,
+                                        )}
+                                        aria-describedby={
+                                            errors.additional_data
+                                                ? 'additional_data-error'
+                                                : undefined
+                                        }
                                         placeholder="Add any specific details required for this order (e.g. Account Information for top-ups)"
                                         value={data.additional_data}
                                         onChange={(e) =>
@@ -168,11 +205,11 @@ export default function CheckoutIndex({
                                         rows={4}
                                     />
                                 </div>
-                                {errors.additional_data && (
-                                    <div className="mt-2 text-sm text-destructive">
-                                        {errors.additional_data}
-                                    </div>
-                                )}
+                                <InputError
+                                    id="additional_data-error"
+                                    className="mt-2"
+                                    message={errors.additional_data}
+                                />
                             </div>
                         </div>
 

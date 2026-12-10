@@ -1,4 +1,7 @@
+import { useId } from 'react';
+
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 
 /**
@@ -10,14 +13,17 @@ export function StorefrontSearch({
     only,
     currentSearch,
     placeholder = 'Search categories or products...',
+    label,
     className,
 }: {
     href: string;
     only: string[];
     currentSearch: string;
     placeholder?: string;
+    label?: string;
     className?: string;
 }) {
+    const inputId = useId();
     const [searchQuery, setSearchQuery] = useDebouncedSearch({
         href,
         currentSearch,
@@ -26,8 +32,13 @@ export function StorefrontSearch({
 
     return (
         <div className={className}>
+            <Label htmlFor={inputId} className="sr-only">
+                {label ?? placeholder}
+            </Label>
             <Input
+                id={inputId}
                 type="search"
+                enterKeyHint="search"
                 placeholder={placeholder}
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}

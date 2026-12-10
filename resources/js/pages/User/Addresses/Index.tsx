@@ -1,6 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import { MapPin, Pencil, Star, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import {
     destroy,
@@ -8,6 +8,7 @@ import {
     setDefault,
     update,
 } from '@/actions/App/Http/Controllers/User/AddressController';
+import InputError from '@/components/input-error';
 import { MobileNumberInput } from '@/components/mobile-number-input';
 import { PagePanel } from '@/components/page-panel';
 import { SeoHead } from '@/components/seo-head';
@@ -21,6 +22,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    focusFirstInvalidField,
+    formatErrorAnnouncement,
+} from '@/lib/form-accessibility';
 import { home } from '@/routes';
 
 type Address = {
@@ -40,7 +45,7 @@ type Zone = {
 };
 
 const selectClassName =
-    'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm ring-offset-background focus:ring-1 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+    'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm ring-offset-background focus:ring-1 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40';
 
 const breadcrumbs = [
     { title: 'Home', href: home() },
@@ -55,6 +60,8 @@ export default function AddressIndex({
     zones: Zone[];
 }) {
     const [editing, setEditing] = useState<Address | null>(null);
+    const [errorAnnouncement, setErrorAnnouncement] = useState('');
+    const formRef = useRef<HTMLFormElement>(null);
 
     const { data, setData, put, processing, errors, reset, clearErrors } =
         useForm({
@@ -68,6 +75,7 @@ export default function AddressIndex({
 
     const openEditor = (address: Address) => {
         clearErrors();
+        setErrorAnnouncement('');
         setData({
             recipient_name: address.recipient_name,
             mobile_number: address.mobile_number,
@@ -81,6 +89,7 @@ export default function AddressIndex({
 
     const closeEditor = () => {
         setEditing(null);
+        setErrorAnnouncement('');
         reset();
     };
 
@@ -91,9 +100,16 @@ export default function AddressIndex({
             return;
         }
 
+        setErrorAnnouncement('');
         put(update.url(editing), {
             preserveScroll: true,
             onSuccess: () => closeEditor(),
+            onError: (validationErrors) => {
+                setErrorAnnouncement(formatErrorAnnouncement(validationErrors));
+                requestAnimationFrame(() =>
+                    focusFirstInvalidField(formRef.current, validationErrors),
+                );
+            },
         });
     };
 
@@ -190,55 +206,93 @@ export default function AddressIndex({
                         <DialogTitle>Edit address</DialogTitle>
                     </DialogHeader>
 
-                    <form onSubmit={submit} className="grid gap-4">
+                    <form
+                        ref={formRef}
+                        onSubmit={submit}
+                        className="grid gap-4"
+                    >
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            aria-atomic="true"
+                            className="sr-only"
+                        >
+                            {errorAnnouncement}
+                        </div>
+
                         <div className="grid gap-1">
                             <Label htmlFor="recipient_name">
                                 Recipient name
                             </Label>
                             <Input
                                 id="recipient_name"
+                                name="recipient_name"
+                                autoComplete="name"
+                                required
+                                aria-invalid={Boolean(errors.recipient_name)}
+                                aria-describedby={
+                                    errors.recipient_name
+                                        ? 'recipient_name-error'
+                                        : undefined
+                                }
                                 value={data.recipient_name}
                                 onChange={(e) =>
                                     setData('recipient_name', e.target.value)
                                 }
                             />
-                            {errors.recipient_name && (
-                                <p className="text-sm text-destructive">
-                                    {errors.recipient_name}
-                                </p>
-                            )}
+                            <InputError
+                                id="recipient_name-error"
+                                message={errors.recipient_name}
+                            />
                         </div>
 
                         <div className="grid gap-1">
                             <Label htmlFor="mobile_number">Mobile number</Label>
                             <MobileNumberInput
                                 id="mobile_number"
+                                name="mobile_number"
+                                autoComplete="tel"
+                                inputMode="tel"
+                                required
+                                aria-invalid={Boolean(errors.mobile_number)}
+                                aria-describedby={
+                                    errors.mobile_number
+                                        ? 'mobile_number-error'
+                                        : undefined
+                                }
                                 value={data.mobile_number}
                                 onChange={(e) =>
                                     setData('mobile_number', e.target.value)
                                 }
                             />
-                            {errors.mobile_number && (
-                                <p className="text-sm text-destructive">
-                                    {errors.mobile_number}
-                                </p>
-                            )}
+                            <InputError
+                                id="mobile_number-error"
+                                message={errors.mobile_number}
+                            />
                         </div>
 
                         <div className="grid gap-1">
                             <Label htmlFor="address_line">Address</Label>
                             <Input
                                 id="address_line"
+                                name="address_line"
+                                autoComplete="address-line1"
+                                required
+                                aria-invalid={Boolean(errors.address_line)}
+                                aria-describedby={
+                                    errors.address_line
+                                        ? 'address_line-error'
+                                        : undefined
+                                }
                                 value={data.address_line}
                                 onChange={(e) =>
                                     setData('address_line', e.target.value)
                                 }
                             />
-                            {errors.address_line && (
-                                <p className="text-sm text-destructive">
-                                    {errors.address_line}
-                                </p>
-                            )}
+                            <InputError
+                                id="address_line-error"
+                                message={errors.address_line}
+                            />
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -246,16 +300,22 @@ export default function AddressIndex({
                                 <Label htmlFor="city">City</Label>
                                 <Input
                                     id="city"
+                                    name="city"
+                                    autoComplete="address-level2"
+                                    required
+                                    aria-invalid={Boolean(errors.city)}
+                                    aria-describedby={
+                                        errors.city ? 'city-error' : undefined
+                                    }
                                     value={data.city}
                                     onChange={(e) =>
                                         setData('city', e.target.value)
                                     }
                                 />
-                                {errors.city && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.city}
-                                    </p>
-                                )}
+                                <InputError
+                                    id="city-error"
+                                    message={errors.city}
+                                />
                             </div>
                             <div className="grid gap-1">
                                 <Label htmlFor="landmark">
@@ -263,10 +323,22 @@ export default function AddressIndex({
                                 </Label>
                                 <Input
                                     id="landmark"
+                                    name="landmark"
+                                    autoComplete="address-line2"
+                                    aria-invalid={Boolean(errors.landmark)}
+                                    aria-describedby={
+                                        errors.landmark
+                                            ? 'landmark-error'
+                                            : undefined
+                                    }
                                     value={data.landmark}
                                     onChange={(e) =>
                                         setData('landmark', e.target.value)
                                     }
+                                />
+                                <InputError
+                                    id="landmark-error"
+                                    message={errors.landmark}
                                 />
                             </div>
                         </div>
@@ -277,6 +349,13 @@ export default function AddressIndex({
                             </Label>
                             <select
                                 id="shipping_zone_id"
+                                name="shipping_zone_id"
+                                aria-invalid={Boolean(errors.shipping_zone_id)}
+                                aria-describedby={
+                                    errors.shipping_zone_id
+                                        ? 'shipping_zone_id-error'
+                                        : undefined
+                                }
                                 className={selectClassName}
                                 value={data.shipping_zone_id}
                                 onChange={(e) =>
@@ -295,11 +374,10 @@ export default function AddressIndex({
                                     </option>
                                 ))}
                             </select>
-                            {errors.shipping_zone_id && (
-                                <p className="text-sm text-destructive">
-                                    {errors.shipping_zone_id}
-                                </p>
-                            )}
+                            <InputError
+                                id="shipping_zone_id-error"
+                                message={errors.shipping_zone_id}
+                            />
                         </div>
 
                         <DialogFooter>

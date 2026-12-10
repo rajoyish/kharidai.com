@@ -1,4 +1,5 @@
 import { CheckCircle2 } from 'lucide-react';
+import InputError from '@/components/input-error';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
@@ -43,6 +44,13 @@ export function PaymentOptionToggle({
 
             {isPhysicalOnly && (
                 <RadioGroup
+                    id="payment_option"
+                    aria-invalid={Boolean(errors.payment_option)}
+                    aria-describedby={
+                        errors.payment_option
+                            ? 'payment_option-error'
+                            : undefined
+                    }
                     value={data.payment_option}
                     onValueChange={(value) => setData('payment_option', value)}
                     className="gap-3"
@@ -126,11 +134,11 @@ export function PaymentOptionToggle({
                     )}
                 </RadioGroup>
             )}
-            {errors.payment_option && (
-                <p className="mt-2 text-sm text-destructive">
-                    {errors.payment_option}
-                </p>
-            )}
+            <InputError
+                id="payment_option-error"
+                className="mt-2"
+                message={errors.payment_option}
+            />
         </div>
     );
 }
