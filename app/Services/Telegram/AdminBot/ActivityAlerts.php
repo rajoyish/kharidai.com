@@ -127,7 +127,7 @@ class ActivityAlerts implements ShouldQueue
 
     private function time(?CarbonInterface $time): string
     {
-        return ($time ?? now())->copy()->setTimezone((string) config('telegram.alerts.time_zone'))->format('j M Y, H:i');
+        return ($time ?? now())->copy()->setTimezone((string) config('telegram.alerts.time_zone'))->format(config('app.shop_time_format'));
     }
 
     private function rupees(float $amount): string

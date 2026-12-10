@@ -42,6 +42,7 @@ import { ValidityBadge } from '@/components/validity-badge';
 import { VariantOptionBadges } from '@/components/variant-option-badges';
 import type { SelectedOptions } from '@/components/variant-option-badges';
 import { formatNpr } from '@/lib/currency';
+import { formatShopDateTime } from '@/lib/dates';
 import { dashboard } from '@/routes/admin';
 import { index as adminOrdersIndex } from '@/routes/admin/orders';
 import { index as productGuidesIndex } from '@/routes/admin/products/guides';
@@ -275,7 +276,7 @@ export default function AdminOrderShow({
                         />
                     </h1>
                 }
-                description={`Customer: ${order.user.name} (${order.user.email}) | Date: ${new Date(order.created_at).toLocaleString()}`}
+                description={`Customer: ${order.user.name} (${order.user.email}) | Date: ${formatShopDateTime(order.created_at)}`}
                 variant="transparent"
                 actions={
                     <div className="flex items-center gap-2">
@@ -540,9 +541,9 @@ export default function AdminOrderShow({
                                                         </div>
                                                         <div>
                                                             Added on{' '}
-                                                            {new Date(
+                                                            {formatShopDateTime(
                                                                 cred.created_at,
-                                                            ).toLocaleString()}
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </>

@@ -38,7 +38,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDateTime } from '@/lib/dates';
 import { clean, destroy, download, store } from '@/routes/admin/backups';
 
 type BackupType = 'full' | 'database';
@@ -101,17 +101,8 @@ const RUN_STATUS_VARIANTS: Record<
     failed: 'danger',
 };
 
-const dateTime = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
-
 function formatDate(iso: string | null): string {
-    return iso ? dateTime.format(new Date(iso)) : '—';
+    return iso ? formatShopDateTime(new Date(iso)) : '—';
 }
 
 function formatBytes(bytes: number): string {

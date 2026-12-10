@@ -68,6 +68,16 @@ return [
     'timezone' => 'UTC',
 
     /*
+    | The zone times are shown to people in, always on a 12-hour clock
+    | (`shop_time_format`). Times are still stored and computed in UTC.
+    | Keep it in step with SHOP_TIME_ZONE in resources/js/lib/dates.ts.
+    */
+
+    'shop_timezone' => 'Asia/Kathmandu',
+
+    'shop_time_format' => 'j M Y, g:i A',
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

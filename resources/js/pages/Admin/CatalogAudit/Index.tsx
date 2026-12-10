@@ -11,7 +11,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDateTime } from '@/lib/dates';
 
 type AuditLog = {
     id: number;
@@ -23,15 +23,6 @@ type AuditLog = {
     after: Record<string, unknown> | null;
     recorded_at: string;
 };
-
-const recordedAt = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
 
 /** One "field: before → after" line per value that changed. */
 function Changes({ log }: { log: AuditLog }) {
@@ -95,7 +86,7 @@ export default function CatalogAuditIndex({
                                 logs.data.map((log) => (
                                     <TableRow key={log.id}>
                                         <TableCell className="whitespace-nowrap">
-                                            {recordedAt.format(
+                                            {formatShopDateTime(
                                                 new Date(log.recorded_at),
                                             )}
                                         </TableCell>

@@ -42,6 +42,9 @@ use Illuminate\Support\Carbon;
  * @property PriceRounding $default_rounding
  * @property CarbonImmutable|null $last_scanned_at
  * @property CarbonImmutable|null $next_scan_at
+ * @property CarbonImmutable|null $scan_requested_at When "Scan now" asked for a scan that has not finished yet.
+ * @property CarbonImmutable|null $scan_started_at When the scan in progress started, if one is running.
+ * @property int|null $last_scan_seconds How long the last successful scan took, the estimate for the next one.
  * @property CarbonImmutable|null $scan_paused_until
  * @property string|null $last_scan_error_code
  * @property string|null $last_scan_error
@@ -83,6 +86,9 @@ class Supplier extends Model
             'default_rounding' => PriceRounding::class,
             'last_scanned_at' => 'datetime',
             'next_scan_at' => 'datetime',
+            'scan_requested_at' => 'datetime',
+            'scan_started_at' => 'datetime',
+            'last_scan_seconds' => 'integer',
             'scan_paused_until' => 'datetime',
             'last_scan_error_at' => 'datetime',
         ];

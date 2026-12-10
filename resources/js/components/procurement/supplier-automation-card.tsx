@@ -1,4 +1,5 @@
-import { router, useForm, useHttp } from '@inertiajs/react';
+import { router, useForm, useHttp, usePoll } from '@inertiajs/react';
+import { useEffect } from 'react';
 import {
     botUsername,
     scanNow,
@@ -7,6 +8,8 @@ import {
 import { CopyButton } from '@/components/copy-button';
 import { FormField } from '@/components/procurement/form-field';
 import type { Option } from '@/components/procurement/price-calculator';
+import { TaskProgress } from '@/components/task-progress';
+import type { ProgressTask } from '@/components/task-progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,7 +31,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { SHOP_TIME_ZONE } from '@/lib/dates';
+import { formatShopDayTime } from '@/lib/dates';
 
 export type SupplierAutomation = {
     has_telegram_bot_username: boolean;
@@ -52,21 +55,19 @@ export type SupplierAutomation = {
         error: string | null;
         error_at: string | null;
         blocked_reason: string | null;
+        /** The scan "Scan now" asked for, while it is queued or running. */
+        task: ProgressTask | null;
     };
 };
 
-const scanTime = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: SHOP_TIME_ZONE,
-});
-
 const formatScanTime = (value: string | null): string =>
-    value ? scanTime.format(new Date(value)) : 'never';
+    value ? formatShopDayTime(new Date(value)) : 'never';
 
-/** How the last scan went, and a way to run one now. */
+/**
+ * How the last scan went, and a way to run one now. A requested scan runs at
+ * the next scheduler tick, so the card polls while it is queued or running
+ * and shows the result as soon as it lands.
+ */
 function ScannerHealth({
     supplierId,
     automation,
@@ -77,6 +78,22 @@ function ScannerHealth({
     const { scanner } = automation;
     const canScan =
         automation.has_telegram_bot_username && automation.has_scan_recipe;
+
+    const isWaiting = scanner.task !== null;
+    const { start, stop } = usePoll(
+        10000,
+        { only: ['automation'] },
+        { autoStart: isWaiting },
+    );
+
+    // Nothing changes between scans, so polling stops once the scan is done.
+    useEffect(() => {
+        if (isWaiting) {
+            start();
+        } else {
+            stop();
+        }
+    }, [isWaiting, start, stop]);
 
     return (
         <div className="mb-6 grid gap-2 rounded-lg border p-4 text-sm">
@@ -101,7 +118,7 @@ function ScannerHealth({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!canScan}
+                    disabled={!canScan || isWaiting}
                     onClick={() =>
                         router.post(
                             scanNow.url(supplierId),
@@ -110,9 +127,16 @@ function ScannerHealth({
                         )
                     }
                 >
-                    Scan now
+                    {scanner.task?.status === 'running'
+                        ? 'Scanning…'
+                        : isWaiting
+                          ? 'Scan queued'
+                          : 'Scan now'}
                 </Button>
             </div>
+            {scanner.task && (
+                <TaskProgress task={scanner.task} className="my-1" />
+            )}
             <div className="text-muted-foreground">
                 Last scan {formatScanTime(scanner.last_scanned_at)} · next{' '}
                 {formatScanTime(scanner.next_scan_at)}
