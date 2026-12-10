@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Category;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -33,8 +35,8 @@ it('filters products by type', function () {
     $response->assertInertia(fn (Assert $page) => $page
         ->component('Admin/Products/Index')
         ->where('filters.type', 'digital')
-        ->has('products', 1)
-        ->where('products.0.id', $digital->id),
+        ->has('products.data', 1)
+        ->where('products.data.0.id', $digital->id),
     );
 
     expect($physical->type->value)->toBe('physical');
@@ -49,8 +51,106 @@ it('ignores an invalid product type filter', function () {
     $response->assertInertia(fn (Assert $page) => $page
         ->component('Admin/Products/Index')
         ->where('filters.type', null)
-        ->has('products', 2),
+        ->has('products.data', 2),
     );
+});
+
+it('shows catalog stats for the selected product type', function () {
+    $category = Category::factory()->create();
+
+    Product::factory()->create()->categories()->attach($category);
+    Product::factory()->hidden()->create();
+    Product::factory()->create(['in_stock' => false]);
+    ProductVariant::factory()->count(2)->for(Product::factory())->create(['in_stock' => false]);
+    Product::factory()->physical()->count(2)->create();
+
+    $this->actingAs($this->admin)
+        ->get('/admin/products?type=digital&search=nothing-matches')
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 0)
+            ->where('stats.total', 4)
+            ->where('stats.listed', 1)
+            ->where('stats.out_of_stock', 2)
+            ->where('stats.hidden', 1)
+            ->where('stats.uncategorized', 3)
+            ->where('stats.variants', 2),
+        );
+
+    $this->get('/admin/products?type=all')
+        ->assertInertia(fn (Assert $page) => $page->where('stats.total', 6));
+});
+
+it('counts the products added in each of the last eight months', function () {
+    $this->travelTo('2026-12-10 12:00:00');
+
+    Product::factory()->count(2)->create(['created_at' => '2026-12-01 09:00:00']);
+    Product::factory()->create(['created_at' => '2026-10-31 23:00:00']);
+    Product::factory()->create(['created_at' => '2026-04-30 23:59:59']);
+    Product::factory()->physical()->create(['created_at' => '2026-12-02 09:00:00']);
+
+    $this->actingAs($this->admin)
+        ->get('/admin/products?type=digital')
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('stats.added_by_month', 8)
+            ->where('stats.added_by_month.0', ['month' => '2026-05', 'label' => 'May 2026', 'count' => 0])
+            ->where('stats.added_by_month.5.count', 1)
+            ->where('stats.added_by_month.7', ['month' => '2026-12', 'label' => 'Dec 2026', 'count' => 2]),
+        );
+});
+
+it('paginates the product list', function () {
+    Product::factory()->count(26)->create();
+
+    $this->actingAs($this->admin)
+        ->get('/admin/products?type=all&page=2')
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 1)
+            ->where('products.total', 26)
+            ->where('stats.total', 26),
+        );
+});
+
+it('applies a batch action to every selected product', function (string $action, string $attribute, bool $expected) {
+    $selected = Product::factory()->count(2)->create([$attribute => ! $expected]);
+    $untouched = Product::factory()->create([$attribute => ! $expected]);
+
+    $this->actingAs($this->admin)
+        ->from('/admin/products?type=all')
+        ->post('/admin/products/batch', ['action' => $action, 'ids' => $selected->modelKeys()])
+        ->assertRedirect('/admin/products?type=all');
+
+    $selected->each(fn (Product $product) => expect($product->fresh()->{$attribute})->toBe($expected));
+    expect($untouched->fresh()->{$attribute})->toBe(! $expected);
+})->with([
+    'show' => ['show', 'is_visible', true],
+    'hide' => ['hide', 'is_visible', false],
+    'in stock' => ['in_stock', 'in_stock', true],
+    'out of stock' => ['out_of_stock', 'in_stock', false],
+]);
+
+it('batch deletes selected products but keeps those in an order', function () {
+    $deletable = Product::factory()->count(2)->create();
+    $ordered = ProductVariant::factory()->create();
+    OrderItem::factory()->for(Order::factory())->create(['product_variant_id' => $ordered->id]);
+
+    $this->actingAs($this->admin)
+        ->post('/admin/products/batch', [
+            'action' => 'delete',
+            'ids' => [...$deletable->modelKeys(), $ordered->product_id],
+        ])
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'warning');
+
+    $deletable->each(fn (Product $product) => $this->assertModelMissing($product));
+    $this->assertDatabaseHas('products', ['id' => $ordered->product_id]);
+});
+
+it('rejects an unknown batch action', function () {
+    $product = Product::factory()->create();
+
+    $this->actingAs($this->admin)
+        ->post('/admin/products/batch', ['action' => 'publish', 'ids' => [$product->id]])
+        ->assertSessionHasErrors('action');
 });
 
 it('restores the remembered product type filter when revisiting the list', function () {

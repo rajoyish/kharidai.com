@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -30,6 +31,16 @@ class ProductController extends Controller
      * The session key holding the admin's last chosen product type filter.
      */
     private const string TYPE_FILTER_SESSION_KEY = 'admin.products.type';
+
+    /**
+     * How many products the admin list shows per page.
+     */
+    private const int PRODUCTS_PER_PAGE = 25;
+
+    /**
+     * How many months, the current one included, the "products added" chart covers.
+     */
+    private const int ADDED_BY_MONTH_SPAN = 8;
 
     public function index(Request $request): Response|RedirectResponse
     {
@@ -54,10 +65,12 @@ class ProductController extends Controller
             ->when($type, fn ($query) => $query->where('type', $type))
             ->when($search, fn ($query) => $query->where('title', 'like', "%{$search}%"))
             ->latest()
-            ->get();
+            ->paginate(self::PRODUCTS_PER_PAGE)
+            ->withQueryString();
 
         return Inertia::render('Admin/Products/Index', [
             'products' => $products,
+            'stats' => $this->productStats($type),
             'productTypes' => $this->productTypeOptions(),
             'filters' => ['type' => $type?->value, 'search' => $search],
             'mergeTargets' => Inertia::optional(fn () => Product::query()
@@ -184,6 +197,72 @@ class ProductController extends Controller
 
     public function destroy(Product $product): RedirectResponse
     {
+        if (! $this->deleteProductUnlessOrdered($product)) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'This product is part of an order. Hide it to remove it from the storefront.']);
+
+            return to_route('admin.products.index');
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Product deleted successfully.']);
+
+        return to_route('admin.products.index');
+    }
+
+    /**
+     * Apply one action to every selected product. Each product is saved or
+     * deleted on its own so model events (storefront cache, audit log) still
+     * fire; a delete skips products that are part of an order.
+     */
+    public function batch(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['show', 'hide', 'in_stock', 'out_of_stock', 'delete'])],
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $products = Product::query()->whereKey($validated['ids'])->get();
+
+        if ($validated['action'] === 'delete') {
+            $deleted = $products->filter(fn (Product $product): bool => $this->deleteProductUnlessOrdered($product))->count();
+            $skipped = $products->count() - $deleted;
+
+            Inertia::flash('toast', [
+                'type' => $skipped > 0 ? 'warning' : 'success',
+                'message' => trim(sprintf(
+                    'Deleted %d %s. %s',
+                    $deleted,
+                    Str::plural('product', $deleted),
+                    $skipped > 0 ? sprintf('%d %s part of an order, so hide %s instead.', $skipped, $skipped === 1 ? 'is' : 'are', $skipped === 1 ? 'it' : 'them') : '',
+                )),
+            ]);
+
+            return back();
+        }
+
+        [$attribute, $value, $outcome] = match ($validated['action']) {
+            'show' => ['is_visible', true, 'shown on the storefront'],
+            'hide' => ['is_visible', false, 'hidden from the storefront'],
+            'in_stock' => ['in_stock', true, 'marked in stock'],
+            'out_of_stock' => ['in_stock', false, 'marked out of stock'],
+        };
+
+        DB::transaction(fn () => $products->each(fn (Product $product) => $product->update([$attribute => $value])));
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => sprintf('%d %s %s.', $products->count(), Str::plural('product', $products->count()), $outcome),
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Delete a product and its images. Returns false, leaving it in place, when
+     * one of its variants is part of an order.
+     */
+    protected function deleteProductUnlessOrdered(Product $product): bool
+    {
         $images = $product->galleries()->pluck('image_path');
         if ($product->image) {
             $images->push($product->image);
@@ -196,16 +275,12 @@ class ProductController extends Controller
                 throw $exception;
             }
 
-            Inertia::flash('toast', ['type' => 'error', 'message' => 'This product is part of an order. Hide it to remove it from the storefront.']);
-
-            return to_route('admin.products.index');
+            return false;
         }
 
         Storage::disk('public')->delete($images->all());
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Product deleted successfully.']);
-
-        return to_route('admin.products.index');
+        return true;
     }
 
     public function toggleStock(Product $product): RedirectResponse
@@ -228,6 +303,72 @@ class ProductController extends Controller
         $status = $product->is_visible ? 'visible on the storefront' : 'hidden from the storefront';
 
         return redirect()->back()->with('success', "Product is now {$status}.");
+    }
+
+    /**
+     * Catalog health figures for the selected product type (every type when
+     * none is chosen), counted in one query. "Listed" matches
+     * {@see Product::whereListable()}; "out of stock" covers products switched
+     * off by hand and those whose every variant has run out.
+     *
+     * @return array{total: int, listed: int, out_of_stock: int, hidden: int, uncategorized: int, variants: int, added_by_month: list<array{month: string, label: string, count: int}>}
+     */
+    protected function productStats(?ProductType $type): array
+    {
+        $counts = Product::query()
+            ->when($type, fn ($query) => $query->where('type', $type))
+            ->toBase()
+            ->selectRaw('count(*) as total')
+            ->selectRaw('coalesce(sum(case when is_visible = 1 and in_stock = 1 and has_variant_in_stock = 1 then 1 else 0 end), 0) as listed')
+            ->selectRaw('coalesce(sum(case when in_stock = 0 or has_variant_in_stock = 0 then 1 else 0 end), 0) as out_of_stock')
+            ->selectRaw('coalesce(sum(case when is_visible = 0 then 1 else 0 end), 0) as hidden')
+            ->selectRaw('coalesce(sum(case when not exists (select 1 from category_product where category_product.product_id = products.id) then 1 else 0 end), 0) as uncategorized')
+            ->first();
+
+        $variants = ProductVariant::query()
+            ->when($type, fn ($query) => $query->whereHas('product', fn ($query) => $query->where('type', $type)))
+            ->count();
+
+        return [
+            'total' => (int) $counts->total,
+            'listed' => (int) $counts->listed,
+            'out_of_stock' => (int) $counts->out_of_stock,
+            'hidden' => (int) $counts->hidden,
+            'uncategorized' => (int) $counts->uncategorized,
+            'variants' => $variants,
+            'added_by_month' => $this->productsAddedByMonth($type),
+        ];
+    }
+
+    /**
+     * How many products were added in each of the last
+     * {@see self::ADDED_BY_MONTH_SPAN} months, oldest first and ending with the
+     * current month; months with no new products are included as zero. Grouped
+     * in PHP so the query stays portable between MySQL and SQLite.
+     *
+     * @return list<array{month: string, label: string, count: int}>
+     */
+    protected function productsAddedByMonth(?ProductType $type): array
+    {
+        $firstMonth = now()->startOfMonth()->subMonths(self::ADDED_BY_MONTH_SPAN - 1);
+
+        $countsByMonth = Product::query()
+            ->when($type, fn ($query) => $query->where('type', $type))
+            ->where('created_at', '>=', $firstMonth)
+            ->pluck('created_at')
+            ->countBy(fn ($createdAt): string => $createdAt->format('Y-m'));
+
+        return collect(range(0, self::ADDED_BY_MONTH_SPAN - 1))
+            ->map(function (int $offset) use ($firstMonth, $countsByMonth): array {
+                $month = $firstMonth->copy()->addMonths($offset);
+
+                return [
+                    'month' => $month->format('Y-m'),
+                    'label' => $month->format('M Y'),
+                    'count' => $countsByMonth->get($month->format('Y-m'), 0),
+                ];
+            })
+            ->all();
     }
 
     /**

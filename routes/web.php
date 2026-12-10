@@ -171,6 +171,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
 
     Route::resource('posts', AdminPostController::class)->except(['show']);
 
+    Route::post('products/batch', [ProductController::class, 'batch'])->name('products.batch');
     Route::resource('products', ProductController::class)->except(['show']);
     Route::patch('products/{product}/toggle-stock', [ProductController::class, 'toggleStock'])->name('products.toggle-stock');
     Route::patch('products/{product}/toggle-visibility', [ProductController::class, 'toggleVisibility'])->name('products.toggle-visibility');

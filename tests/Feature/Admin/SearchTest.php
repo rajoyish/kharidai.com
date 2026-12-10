@@ -48,8 +48,8 @@ it('filters products by title', function () {
         ->get(route('admin.products.index', ['search' => 'netflix']))
         ->assertSuccessful()
         ->assertInertia(fn (Assert $page) => $page
-            ->has('products', 1)
-            ->where('products.0.title', 'Netflix Premium')
+            ->has('products.data', 1)
+            ->where('products.data.0.title', 'Netflix Premium')
             ->where('filters.search', 'netflix')
             ->etc()
         );
@@ -63,8 +63,8 @@ it('keeps the type filter while searching products', function () {
         ->get(route('admin.products.index', ['search' => 'netflix', 'type' => 'physical']))
         ->assertSuccessful()
         ->assertInertia(fn (Assert $page) => $page
-            ->has('products', 1)
-            ->where('products.0.title', 'Netflix Mug')
+            ->has('products.data', 1)
+            ->where('products.data.0.title', 'Netflix Mug')
             ->etc()
         );
 });
