@@ -31,6 +31,10 @@ use Illuminate\Support\Facades\DB;
  * - With a full catalog, a linked item that is in stock but absent is
  *   **missing**.
  *
+ * Afterwards every waiting batch is consolidated (CatalogConsolidator): the
+ * new items' recommendations are filled in so each product is proposed once
+ * and each variant once, the cheapest offer of a supplier kept.
+ *
  * All text is cleaned of coin names first, then cut to what the catalog's
  * columns hold. Nothing in the catalog changes until the batch is approved.
  */
@@ -53,6 +57,7 @@ class ImportBatchBuilder
     public function __construct(
         private readonly CreditTextSanitizer $sanitizer,
         private readonly SimilarVariantSuggester $suggester,
+        private readonly CatalogConsolidator $consolidator,
     ) {}
 
     /**
@@ -135,7 +140,7 @@ class ImportBatchBuilder
                 });
         }
 
-        return DB::transaction(function () use ($supplier, $source, $creator, $rows, $refreshes, $heldKeys, $ignoredKeys, $soldOutKeys): ImportBuildResult {
+        $result = DB::transaction(function () use ($supplier, $source, $creator, $rows, $refreshes, $heldKeys, $ignoredKeys, $soldOutKeys): ImportBuildResult {
             $refreshedCount = collect($refreshes)
                 ->filter(fn (array $refresh): bool => $this->refreshPending(...$refresh))
                 ->count();
@@ -156,6 +161,12 @@ class ImportBatchBuilder
 
             return new ImportBuildResult($batch, $refreshedCount, $heldKeys, $ignoredKeys, $soldOutKeys);
         });
+
+        // One product per product and one variant per variant, across every
+        // waiting batch, whichever way this one arrived.
+        $this->consolidator->consolidate();
+
+        return $result;
     }
 
     /**

@@ -48,11 +48,12 @@ function exportedSupplier(array $items): Supplier
 }
 
 /**
- * @return array{key: string, name: string, cost_credits: string, in_stock: bool, supplier_description: string|null}
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
  */
-function exportedItem(string $key, string $name): array
+function exportedItem(string $key, string $name, array $overrides = []): array
 {
-    return ['key' => $key, 'name' => $name, 'cost_credits' => '2.5', 'in_stock' => true, 'supplier_description' => "{$name}\nFormat: Mail | Pass\nWarranty 30 day"];
+    return ['key' => $key, 'name' => $name, 'cost_credits' => '2.5', 'in_stock' => true, 'supplier_description' => "{$name}\nFormat: Mail | Pass\nWarranty 30 day", ...$overrides];
 }
 
 /**
@@ -381,9 +382,11 @@ it('puts a checked export into a review batch with the AI decisions filled in', 
         ->and($items['btn:2']->decision)->toBe(ImportItemDecision::NewVariant)
         ->and($items['btn:2']->target_product_id)->toBe($product->id)
         ->and($items['btn:3']->decision)->toBe(ImportItemDecision::NewProduct)
-        ->and($items['btn:4']->decision)->toBeNull()
+        // The AI's target does not exist, so the item is matched by name to the catalog product.
+        ->and($items['btn:4']->decision)->toBe(ImportItemDecision::NewVariant)
+        ->and($items['btn:4']->target_product_id)->toBe($product->id)
         ->and($items['btn:4']->payload['ai']['decision'])->toBe('new_variant')
-        ->and(telegramSaid("Batch #{$batch->id} waits for review · 3 items with a decision filled in"))->toBeTrue();
+        ->and(telegramSaid("Batch #{$batch->id} waits for review · 4 items with a decision filled in"))->toBeTrue();
 });
 
 it('proposes listings for new items a scan left waiting, with the product page from the export, and never overrides an admin', function () {
@@ -443,9 +446,9 @@ it('leaves new items to the run of an export that is on its way', function () {
         ->and(CatalogEnrichment::query()->count())->toBe(1);
 });
 
-it('leaves the second of two items that land on the same variant for the admin to pick', function () {
+it('keeps the cheaper of two items of one supplier that land on the same variant', function () {
     fakeTelegram();
-    $supplier = exportedSupplier([exportedItem('btn:1', 'MUSE 1B'), exportedItem('btn:2', 'MUSE AI 1 BILLION')]);
+    $supplier = exportedSupplier([exportedItem('btn:1', 'MUSE 1B', ['cost_credits' => '0.19000000']), exportedItem('btn:2', 'MUSE AI 1 BILLION', ['cost_credits' => '0.08000000'])]);
     CatalogEnrichment::factory()->for($supplier)->create(['trigger' => CatalogEnrichmentTrigger::Export]);
 
     SupplierCatalogEnricher::fake([['items' => [
@@ -456,7 +459,7 @@ it('leaves the second of two items that land on the same variant for the admin t
     $this->artisan('suppliers:enrich-batch')->assertSuccessful();
 
     $items = ImportBatch::query()->sole()->items()->get()->keyBy('supplier_item_key');
-    expect($items['btn:1']->decision)->toBe(ImportItemDecision::NewProduct)
-        ->and($items['btn:2']->decision)->toBeNull()
-        ->and($items['btn:2']->payload['ai']['note'])->toContain('Same variant as "MUSE 1B" from this supplier');
+    expect($items['btn:2']->decision)->toBe(ImportItemDecision::NewProduct)
+        ->and($items['btn:1']->decision)->toBe(ImportItemDecision::Skip)
+        ->and($items['btn:1']->payload['consolidation']['note'])->toContain('which this supplier already offers for 0.08 credits');
 });

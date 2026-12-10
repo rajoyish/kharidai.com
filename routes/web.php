@@ -219,6 +219,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::get('imports/{import}', [ImportBatchController::class, 'show'])->name('imports.show');
     Route::post('imports/{import}/apply', [ImportBatchController::class, 'apply'])->name('imports.apply');
     Route::post('imports/{import}/reject', [ImportBatchController::class, 'reject'])->name('imports.reject');
+    Route::delete('imports/{import}', [ImportBatchController::class, 'destroy'])->name('imports.destroy');
     Route::patch('imports/{import}/items', [ImportBatchController::class, 'updateItems'])->name('imports.items.bulk-update');
     Route::patch('imports/{import}/items/{item}', [ImportBatchController::class, 'updateItem'])->scopeBindings()->name('imports.items.update');
 

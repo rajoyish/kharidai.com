@@ -7,7 +7,9 @@ use App\Enums\ImportBatchStatus;
 use Carbon\CarbonImmutable;
 use Database\Factories\ImportBatchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -35,6 +37,20 @@ class ImportBatch extends Model
     /** @use HasFactory<ImportBatchFactory> */
     use HasFactory;
 
+    use MassPrunable;
+
+    /**
+     * Days a rejected batch is kept: it changed nothing, so it is only clutter
+     * once reviewed.
+     */
+    public const KEEP_REJECTED_DAYS = 7;
+
+    /**
+     * Days an applied batch is kept, as a readable record of recent imports.
+     * The catalog's own audit log keeps what approval changed.
+     */
+    public const KEEP_APPLIED_DAYS = 30;
+
     /**
      * @return array<string, string>
      */
@@ -50,6 +66,30 @@ class ImportBatch extends Model
     public function isPending(): bool
     {
         return $this->status === ImportBatchStatus::Pending;
+    }
+
+    /**
+     * Finished batches only: one waiting for review is rejected instead, so
+     * no review is thrown away by accident.
+     */
+    public function canBeDeleted(): bool
+    {
+        return ! $this->isPending();
+    }
+
+    /**
+     * Finished batches past their keeping time, deleted daily by
+     * `model:prune`. Their items go with them (cascade); AI runs that made
+     * them keep their record without the link. Waiting batches are never
+     * pruned.
+     *
+     * @return Builder<static>
+     */
+    public function prunable(): Builder
+    {
+        return static::query()->where(fn (Builder $query) => $query
+            ->where(fn (Builder $query) => $query->where('status', ImportBatchStatus::Rejected)->where('updated_at', '<', now()->subDays(self::KEEP_REJECTED_DAYS)))
+            ->orWhere(fn (Builder $query) => $query->where('status', ImportBatchStatus::Applied)->where('updated_at', '<', now()->subDays(self::KEEP_APPLIED_DAYS))));
     }
 
     /**

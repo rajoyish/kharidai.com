@@ -38,6 +38,7 @@ class SupplierCatalogEnricher implements Agent, HasStructuredOutput
     {
         return view('prompts.enrich-supplier-export', [
             'descriptionMaxLength' => ImportBatchSchema::DESCRIPTION_MAX_LENGTH,
+            'productAliases' => (array) config('enrichment.product_aliases', []),
         ])->render()."\n\n# The live catalog\n\n".$this->catalogJson;
     }
 
