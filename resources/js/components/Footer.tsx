@@ -216,31 +216,6 @@ export function Footer() {
                     </div>
                 </div>
             </div>
-
-            {/* Custom Styles for the stroke, background clip, and animation */}
-            <style
-                dangerouslySetInnerHTML={{
-                    __html: `
-                /* Target all paths inside the base logo to make them invisible but keep layout space */
-                .hollow-logo path {
-                    fill: transparent !important;
-                    stroke: none !important;
-                }
-
-                /* Target all paths inside the filled logo to color them with brand gradient */
-                .filled-logo path {
-                    fill: url(#brand-gradient) !important;
-                    stroke: none !important;
-                }
-
-                /* Fade the entire logo container at the bottom */
-                .faded-bottom {
-                    -webkit-mask-image: linear-gradient(to bottom, black 20%, transparent 100%);
-                    mask-image: linear-gradient(to bottom, black 20%, transparent 100%);
-                }
-            `,
-                }}
-            />
         </footer>
     );
 }

@@ -73,6 +73,35 @@ const isDarkMode = (appearance: Appearance): boolean => {
     return appearance === 'dark' || (appearance === 'system' && prefersDark());
 };
 
+/**
+ * The sRGB form of `--background` in app.css, as the browser UI needs it. Keep
+ * in step with the `theme-color` tags in app.blade.php.
+ */
+const themeColors: Record<ResolvedAppearance, string> = {
+    light: '#f9fafb',
+    dark: '#0b0d10',
+};
+
+/**
+ * Point the browser UI colour at the chosen theme.
+ *
+ * app.blade.php renders one `theme-color` tag per OS scheme. For "system" each
+ * keeps its own colour; an explicit choice gives both the chosen colour, so the
+ * address bar matches the page even when the site and the OS disagree.
+ */
+const applyThemeColor = (appearance: Appearance): void => {
+    document
+        .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+        .forEach((meta) => {
+            const scheme: ResolvedAppearance = meta.media.includes('dark')
+                ? 'dark'
+                : 'light';
+
+            meta.content =
+                themeColors[appearance === 'system' ? scheme : appearance];
+        });
+};
+
 const applyTheme = (appearance: Appearance): void => {
     if (typeof document === 'undefined') {
         return;
@@ -82,6 +111,7 @@ const applyTheme = (appearance: Appearance): void => {
 
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    applyThemeColor(appearance);
 };
 
 let transitionTimer: ReturnType<typeof setTimeout> | undefined;
