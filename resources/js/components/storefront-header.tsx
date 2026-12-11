@@ -34,6 +34,7 @@ import {
     SheetTrigger,
 } from '@/components/ui/sheet';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
+import { CategoryIcon } from '@/lib/category-icons';
 import { LINK_PREFETCH } from '@/lib/prefetch';
 import { home, logout } from '@/routes';
 import { dashboard as adminDashboard } from '@/routes/admin';
@@ -48,6 +49,7 @@ import { index as services } from '@/routes/services';
 import type { SharedData } from '@/types';
 import type {
     MenuNode,
+    StorefrontNavigationCategory,
     StorefrontNavigationGroup,
     StorefrontNavigationGroupType,
 } from '@/types/storefront';
@@ -491,11 +493,32 @@ function CartCountLabel({ count }: { count: number }) {
     );
 }
 
-/** A product-type group and its category tree, as a dropdown in the nav track. */
+/**
+ * Panel width and column count grow with the number of categories, so a group
+ * with three entries is not stretched across an empty three-column grid.
+ */
+function megaMenuLayout(count: number): { panel: string; grid: string } {
+    if (count >= 7) {
+        return { panel: 'w-[min(94vw,46rem)]', grid: 'grid-cols-3' };
+    }
+
+    if (count >= 2) {
+        return { panel: 'w-[min(94vw,32rem)]', grid: 'grid-cols-2' };
+    }
+
+    return { panel: 'w-[min(94vw,20rem)]', grid: 'grid-cols-1' };
+}
+
+/**
+ * A product-type group and its category tree, as a mega menu in the nav
+ * track: each top-level category is a tile with its icon, and its
+ * sub-categories are listed beneath it.
+ */
 function GroupDropdown({ group }: { group: StorefrontNavigationGroup }) {
     const meta = GROUP_META[group.type] ?? GROUP_META.more;
     const Icon = meta.icon;
     const groupHref = GROUP_HREF[group.type];
+    const layout = megaMenuLayout(group.categories.length);
 
     return (
         <DropdownMenu>
@@ -507,13 +530,13 @@ function GroupDropdown({ group }: { group: StorefrontNavigationGroup }) {
             <DropdownMenuContent
                 align="start"
                 sideOffset={8}
-                className="w-[min(94vw,320px)] p-4"
+                className={`${layout.panel} overflow-hidden p-0`}
             >
-                <div className="mb-3 flex items-center gap-3 border-b pb-3">
+                <div className="flex items-center gap-3 border-b bg-muted/40 px-4 py-3">
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                         <Icon className="size-5" />
                     </span>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                         <p className="text-sm leading-tight font-semibold">
                             {group.label}
                         </p>
@@ -521,41 +544,85 @@ function GroupDropdown({ group }: { group: StorefrontNavigationGroup }) {
                             {meta.description}
                         </p>
                     </div>
+                    {groupHref && (
+                        <DropdownMenuItem
+                            asChild
+                            className={DROPDOWN_ITEM_CLASSES}
+                        >
+                            <Link
+                                href={groupHref}
+                                prefetch={LINK_PREFETCH}
+                                className="flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-primary no-underline transition-colors outline-none hover:bg-primary/10 data-highlighted:bg-primary/10"
+                            >
+                                View all
+                                <ArrowRight className="size-4 shrink-0" />
+                            </Link>
+                        </DropdownMenuItem>
+                    )}
                 </div>
 
-                {groupHref && (
-                    <DropdownMenuItem asChild className={DROPDOWN_ITEM_CLASSES}>
-                        <Link
-                            href={groupHref}
-                            prefetch={LINK_PREFETCH}
-                            className="mb-1 flex items-center justify-between rounded-md bg-primary/5 px-3 py-2 text-sm font-semibold text-primary no-underline transition-colors outline-none hover:bg-primary/10 data-highlighted:bg-primary/10"
-                        >
-                            View all {group.label}
-                            <ArrowRight className="size-4 shrink-0" />
-                        </Link>
-                    </DropdownMenuItem>
-                )}
-
-                <ul className="flex flex-col gap-0.5">
+                <ul
+                    className={`grid ${layout.grid} max-h-[min(70vh,36rem)] gap-x-2 gap-y-1 overflow-y-auto p-3`}
+                >
                     {group.categories.map((category) => (
-                        <li key={category.id} className="min-w-0">
+                        <MegaMenuCategory
+                            key={category.id}
+                            category={category}
+                        />
+                    ))}
+                </ul>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** One tile in the desktop mega menu: icon, name, then its sub-categories. */
+function MegaMenuCategory({
+    category,
+}: {
+    category: StorefrontNavigationCategory;
+}) {
+    const children = category.children ?? [];
+
+    return (
+        <li className="flex min-w-0 flex-col">
+            <DropdownMenuItem asChild className={DROPDOWN_ITEM_CLASSES}>
+                <Link
+                    href={showCategory(category)}
+                    prefetch={LINK_PREFETCH}
+                    className="group/tile flex min-w-0 items-center gap-3 rounded-lg p-2 text-sm font-semibold no-underline transition-colors outline-none hover:bg-primary/5 hover:text-primary data-highlighted:bg-primary/5 data-highlighted:text-primary"
+                >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white transition-colors group-hover/tile:bg-primary/85 group-data-[highlighted]/tile:bg-primary/85">
+                        <CategoryIcon
+                            slug={category.slug}
+                            className="size-[1.125rem] text-white"
+                        />
+                    </span>
+                    <span className="truncate">{category.name}</span>
+                </Link>
+            </DropdownMenuItem>
+
+            {children.length > 0 && (
+                <ul className="mb-1 ml-[1.625rem] flex flex-col gap-0.5 border-l pl-[1.375rem]">
+                    {children.map((child) => (
+                        <li key={child.id} className="min-w-0">
                             <DropdownMenuItem
                                 asChild
                                 className={DROPDOWN_ITEM_CLASSES}
                             >
                                 <Link
-                                    href={showCategory(category)}
+                                    href={showCategory(child)}
                                     prefetch={LINK_PREFETCH}
-                                    className={DROPDOWN_LINK_CLASSES}
+                                    className="block truncate rounded-md px-2 py-1.5 text-[0.8125rem] font-medium text-muted-foreground no-underline transition-colors outline-none hover:bg-primary/5 hover:text-primary data-highlighted:bg-primary/5 data-highlighted:text-primary"
                                 >
-                                    {category.name}
+                                    {child.name}
                                 </Link>
                             </DropdownMenuItem>
                         </li>
                     ))}
                 </ul>
-            </DropdownMenuContent>
-        </DropdownMenu>
+            )}
+        </li>
     );
 }
 
@@ -679,19 +746,27 @@ function MobileNavigationGroup({
                     <ArrowRight className="h-4 w-4 shrink-0" />
                 </Link>
             )}
-            <div className="flex flex-col gap-0.5 pl-1">
+            {/* One level only: sub-categories stay on the category page, so a
+                long tree does not turn the drawer into an endless scroll. */}
+            <ul className="flex flex-col gap-0.5 pl-1">
                 {group.categories.map((category) => (
-                    <div key={category.id} className="flex flex-col">
+                    <li key={category.id}>
                         <Link
                             href={showCategory(category)}
                             prefetch={LINK_PREFETCH}
-                            className={MOBILE_LINK_CLASSES}
+                            className={`flex items-center gap-3 ${MOBILE_LINK_CLASSES}`}
                         >
-                            {category.name}
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
+                                <CategoryIcon
+                                    slug={category.slug}
+                                    className="size-4"
+                                />
+                            </span>
+                            <span className="truncate">{category.name}</span>
                         </Link>
-                    </div>
+                    </li>
                 ))}
-            </div>
+            </ul>
         </div>
     );
 }
