@@ -35,6 +35,8 @@ beforeEach(function () {
         'enrichment.items_per_request' => 2,
         'telegram.bot.enabled' => true,
         'telegram.bot.token' => 'bot-token',
+        'telegram.bot.webhook_secret' => 'hook-secret',
+        'telegram.bot.webhook_path_token' => 'path-token',
         'telegram.admin.telegram_id' => 111,
         'telegram.admin.website_user_id' => $this->admin->id,
     ]);
