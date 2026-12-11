@@ -2,7 +2,11 @@
 
 namespace App\Services\CatalogImport;
 
+use App\Enums\ImportItemKind;
+use App\Enums\ImportItemStatus;
 use App\Enums\SupplierCatalogExportStatus;
+use App\Models\ImportBatch;
+use App\Models\ImportBatchItem;
 use App\Models\Supplier;
 use App\Models\SupplierCatalogExport;
 use App\Models\User;
@@ -245,6 +249,36 @@ class SupplierBatchExporter
                 ];
             }, $items),
         ];
+    }
+
+    /**
+     * A batch's new items still waiting for review, shaped like export items
+     * for file(). The supplier's product page comes from the latest export
+     * when it read one: scans do not. Items without a price are left out,
+     * as in an export.
+     *
+     * @return list<array{key: string, name: string, cost_credits: string, in_stock: bool, supplier_title: string|null, supplier_description: string|null}>
+     */
+    public function itemsOfBatch(ImportBatch $batch): array
+    {
+        $exported = collect(SupplierCatalogExport::query()->where('supplier_id', $batch->supplier_id)->first()->items ?? [])->keyBy('key');
+
+        return $batch->items()
+            ->where('kind', ImportItemKind::New)
+            ->where('status', ImportItemStatus::Pending)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (ImportBatchItem $item): bool => ($item->payload['cost_credits'] ?? null) !== null)
+            ->map(fn (ImportBatchItem $item): array => [
+                'key' => $item->supplier_item_key,
+                'name' => (string) $item->payload['name'],
+                'cost_credits' => (string) $item->payload['cost_credits'],
+                'in_stock' => (bool) ($item->payload['in_stock'] ?? true),
+                'supplier_title' => $exported[$item->supplier_item_key]['supplier_title'] ?? null,
+                'supplier_description' => $exported[$item->supplier_item_key]['supplier_description'] ?? null,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

@@ -14,10 +14,15 @@ use App\Models\ProductGuide;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
 use App\Models\SupplierCatalogExport;
+use App\Models\SupplierOffer;
 use App\Models\User;
 use App\Services\CatalogImport\CatalogEnricher;
+use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 const ENRICHMENT_TEST_KEY = 'sk-test-enrichment-secret-key';
@@ -484,4 +489,133 @@ it('keeps the cheaper of two items of one supplier that land on the same variant
     expect($items['btn:2']->decision)->toBe(ImportItemDecision::NewProduct)
         ->and($items['btn:1']->decision)->toBe(ImportItemDecision::Skip)
         ->and($items['btn:1']->payload['consolidation']['note'])->toContain('which this supplier already offers for 0.08 credits');
+});
+
+it('sends only the supplier offers the model has a rule for, never the unlinked ones waiting as items', function () {
+    fakeTelegram();
+    $supplier = exportedSupplier([exportedItem('btn:new', 'NETFLIX 1M')]);
+    SupplierOffer::factory()->for($supplier)->create(['supplier_item_key' => 'btn:linked']);
+    SupplierOffer::factory()->for($supplier)->unlinked()->create(['supplier_item_key' => 'btn:ignored', 'ignored_at' => now()]);
+    SupplierOffer::factory()->for($supplier)->unlinked()->create(['supplier_item_key' => 'btn:new']);
+    CatalogEnrichment::factory()->for($supplier)->create();
+
+    SupplierCatalogEnricher::fake([['items' => [modelItem('btn:new', 'Netflix', 'Netflix - 1M')], 'categories' => []]]);
+
+    $this->artisan('suppliers:enrich-batch')->assertSuccessful();
+
+    SupplierCatalogEnricher::assertPrompted(function (AgentPrompt $prompt): bool {
+        $offers = json_decode(Str::after($prompt->agent->instructions(), "# The live catalog\n\n"), true)['supplier_offers'];
+
+        return array_column($offers, 'key') === ['btn:linked', 'btn:ignored'];
+    });
+});
+
+it('tells later requests only what a further plan must match of the products already written', function () {
+    fakeTelegram();
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M'), exportedItem('btn:2', 'NETFLIX 3M'), exportedItem('btn:3', 'NETFLIX 6M')]);
+    CatalogEnrichment::factory()->for($supplier)->create();
+
+    SupplierCatalogEnricher::fake([
+        ['items' => [modelItem('btn:1', 'Netflix', 'Netflix - 1M'), modelItem('btn:2', 'Netflix', 'Netflix - 3M')], 'categories' => []],
+        ['items' => [modelItem('btn:3', 'Netflix', 'Netflix - 6M')], 'categories' => []],
+    ]);
+
+    $this->artisan('suppliers:enrich-batch')->assertSuccessful();
+
+    SupplierCatalogEnricher::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->contains('"title":"Netflix","type":"digital","category_slugs":[],"variant_names":["Netflix - 1M","Netflix - 3M"]')
+        && ! $prompt->contains('Netflix in Nepal - Premium Features'));
+});
+
+it('refuses a run whose instructions alone pass the prompt limit, before sending anything', function () {
+    fakeTelegram();
+    config(['enrichment.max_prompt_tokens' => 100]);
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
+    CatalogEnrichment::factory()->for($supplier)->create();
+    SupplierCatalogEnricher::fake()->preventStrayPrompts();
+
+    $this->artisan('suppliers:enrich-batch')->assertFailed();
+
+    expect(CatalogEnrichment::query()->sole()->error)->toContain('above the limit of 100 (AI_ENRICHMENT_MAX_PROMPT_TOKENS). Nothing was sent.');
+    SupplierCatalogEnricher::assertNeverPrompted();
+});
+
+it('stops a run that has used its token budget', function () {
+    fakeTelegram();
+    config(['enrichment.max_run_tokens' => 1000]);
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
+    CatalogEnrichment::factory()->for($supplier)->create(['input_tokens' => 900, 'output_tokens' => 100]);
+    SupplierCatalogEnricher::fake()->preventStrayPrompts();
+
+    $this->artisan('suppliers:enrich-batch')->assertFailed();
+
+    expect(CatalogEnrichment::query()->sole()->error)->toBe('Stopped after using 1,000 tokens, the limit for one run (AI_ENRICHMENT_MAX_RUN_TOKENS). The 0 items answered so far are kept: start the run again to carry on, or enrich the file locally.');
+    SupplierCatalogEnricher::assertNeverPrompted();
+});
+
+it('keeps the answers of a run that stops and reuses them for items that still read the same', function () {
+    fakeTelegram();
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M'), exportedItem('btn:2', 'NETFLIX 3M'), exportedItem('btn:3', 'NETFLIX 6M')]);
+    CatalogEnrichment::factory()->for($supplier)->create();
+
+    SupplierCatalogEnricher::fake([
+        ['items' => [modelItem('btn:1', 'Netflix', 'Netflix - 1M'), modelItem('btn:2', 'Netflix', 'Netflix - 3M')], 'categories' => [['name' => 'Streaming', 'type' => 'digital']]],
+        fn () => throw new RuntimeException('Upstream timed out'),
+    ]);
+
+    $this->artisan('suppliers:enrich-batch')->assertFailed();
+
+    $stopped = CatalogEnrichment::query()->sole();
+    expect($stopped->status)->toBe(CatalogEnrichmentStatus::Failed)
+        ->and(array_keys($stopped->answers['items']))->toBe(['btn:1', 'btn:2'])
+        ->and($stopped->answers['categories'])->toBe([['name' => 'Streaming', 'type' => 'digital']]);
+
+    // The supplier renamed one answered item since: only it and the unanswered one are asked again.
+    SupplierCatalogExport::query()->where('supplier_id', $supplier->id)->sole()->update(['items' => [exportedItem('btn:1', 'NETFLIX 1M'), exportedItem('btn:2', 'NETFLIX 3 MONTHS'), exportedItem('btn:3', 'NETFLIX 6M')]]);
+    CatalogEnrichment::factory()->for($supplier)->create();
+    SupplierCatalogEnricher::fake([
+        ['items' => [modelItem('btn:2', 'Netflix', 'Netflix - 3M'), modelItem('btn:3', 'Netflix', 'Netflix - 6M')], 'categories' => []],
+    ])->preventStrayPrompts();
+
+    $this->artisan('suppliers:enrich-batch')->assertSuccessful();
+
+    $resumed = CatalogEnrichment::query()->latest('id')->first();
+    expect($resumed->status)->toBe(CatalogEnrichmentStatus::Ready)
+        ->and($resumed->requests_count)->toBe(1)
+        ->and(array_column($resumed->result['items'], 'key'))->toBe(['btn:1', 'btn:2', 'btn:3']);
+    SupplierCatalogEnricher::assertPrompted(fn (AgentPrompt $prompt): bool => ! $prompt->contains('"key":"btn:1"'));
+});
+
+it('pauses automatic runs when a proxy reports the account out of credit, until a manual run gets an answer', function () {
+    fakeTelegram();
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
+    CatalogEnrichment::factory()->for($supplier)->create();
+    SupplierCatalogEnricher::fake(fn () => throw new RequestException(new ClientResponse(new Psr7Response(403, [], '{"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}'))));
+
+    $this->artisan('suppliers:enrich-batch')->assertFailed();
+
+    expect(CatalogEnrichment::query()->sole()->error)->toStartWith('The AI provider account has no credit left, so runs no longer start on their own.');
+
+    waitingItem($supplier, 'btn:2', 'NETFLIX 3M');
+    $enricher = app(CatalogEnricher::class);
+    expect($enricher->requestNewItems($supplier))->toStartWith('AI enrichment is paused')
+        ->and($enricher->requestNewItems($supplier, CatalogEnrichmentTrigger::Manual))->toBeNull();
+
+    SupplierCatalogEnricher::fake([['items' => [modelItem('btn:2', 'Netflix', 'Netflix - 3M')], 'categories' => []]]);
+    $this->artisan('suppliers:enrich-batch')->assertSuccessful();
+
+    expect($enricher->pausedReason())->toBeNull();
+});
+
+it('starts a run on its own only for a small backlog, and leaves a larger one to the admin', function () {
+    config(['enrichment.auto_max_items' => 2]);
+    $supplier = Supplier::factory()->create();
+    foreach (['btn:1', 'btn:2', 'btn:3'] as $key) {
+        waitingItem($supplier, $key, "ITEM {$key}");
+    }
+    $enricher = app(CatalogEnricher::class);
+
+    expect($enricher->requestNewItems($supplier))->toStartWith('3 items wait for an AI proposal, more than a run starts for on its own (2).')
+        ->and(CatalogEnrichment::query()->count())->toBe(0)
+        ->and($enricher->requestNewItems($supplier, CatalogEnrichmentTrigger::Manual))->toBeNull()
+        ->and(CatalogEnrichment::query()->sole()->items_total)->toBe(3);
 });

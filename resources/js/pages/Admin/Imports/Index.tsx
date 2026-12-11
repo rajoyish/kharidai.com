@@ -1,8 +1,10 @@
 import { Link, router } from '@inertiajs/react';
-import { Trash2 } from 'lucide-react';
+import { Download, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
+    categories as categoriesDownload,
     destroy as destroyImport,
+    download as downloadImport,
     show as showImport,
 } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -43,6 +45,7 @@ type BatchRow = {
     status_label: string;
     items_count: number;
     pending_items_count: number;
+    can_download: boolean;
     creator_name: string | null;
     created_at: string;
 };
@@ -107,7 +110,11 @@ export default function ImportsIndex({
                         <p className="text-sm text-muted-foreground">
                             Rejected batches are deleted automatically after 7
                             days and applied ones after 30. Batches waiting for
-                            review are kept until you approve or reject them.
+                            review are kept until you approve or reject them. To
+                            enrich a waiting batch locally without scanning the
+                            bot again, download its JSON and categories.json and
+                            follow step 2's local route; uploading the result in
+                            step 3 updates the waiting items.
                         </p>
                     </div>
                     <Table>
@@ -173,7 +180,41 @@ export default function ImportsIndex({
                                                 new Date(batch.created_at),
                                             )}
                                         </TableCell>
-                                        <TableCell className="text-right">
+                                        <TableCell className="text-right whitespace-nowrap">
+                                            {batch.can_download && (
+                                                <div className="inline-flex gap-1">
+                                                    <Button
+                                                        asChild
+                                                        variant="ghost"
+                                                        size="sm"
+                                                    >
+                                                        <a
+                                                            href={downloadImport.url(
+                                                                batch.id,
+                                                            )}
+                                                            download
+                                                            aria-label={`Download the new items of batch #${batch.id} as JSON, to enrich locally`}
+                                                        >
+                                                            <Download />
+                                                            JSON
+                                                        </a>
+                                                    </Button>
+                                                    <Button
+                                                        asChild
+                                                        variant="ghost"
+                                                        size="sm"
+                                                    >
+                                                        <a
+                                                            href={categoriesDownload.url()}
+                                                            download
+                                                            aria-label="Download categories.json"
+                                                        >
+                                                            <Download />
+                                                            Categories
+                                                        </a>
+                                                    </Button>
+                                                </div>
+                                            )}
                                             {batch.status !== 'pending' && (
                                                 <Button
                                                     variant="ghost"

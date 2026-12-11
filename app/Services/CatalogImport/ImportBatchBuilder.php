@@ -172,7 +172,8 @@ class ImportBatchBuilder
     /**
      * Bring a new item that already waits for review up to date with this
      * import. The proposed listing changes only when this import has one,
-     * so a raw scan never blanks out an enriched proposal.
+     * so a raw scan never blanks out an enriched proposal; a listing still
+     * made from the supplier's name alone follows a rename.
      *
      * @param  array<string, mixed>  $item
      * @return bool Whether the waiting item changed.
@@ -180,6 +181,10 @@ class ImportBatchBuilder
     private function refreshPending(ImportBatchItem $pending, array $item): bool
     {
         $fresh = $this->newPayload($item);
+        $oldName = $pending->payload['name'] ?? null;
+        $isNameOnly = ! isset($pending->payload['ai'])
+            && ($pending->payload['product']['title'] ?? null) === $oldName
+            && ($pending->payload['variant']['name'] ?? null) === $oldName;
         $payload = [
             ...$pending->payload,
             'name' => $fresh['name'],
@@ -191,6 +196,11 @@ class ImportBatchBuilder
             if (array_key_exists($part, $item)) {
                 $payload[$part] = $fresh[$part];
             }
+        }
+
+        if ($isNameOnly && ! array_key_exists('product', $item)) {
+            $payload['product']['title'] = $fresh['name'];
+            $payload['variant']['name'] = $fresh['name'];
         }
 
         if ($payload == $pending->payload) {

@@ -15,7 +15,10 @@ use App\Services\CatalogImport\CreditTextSanitizer;
  *       "pattern": "^(?<name>.+?)\\s+[-–]\\s+(?<price>[\\d.,]+)",
  *       "out_of_stock": "sold out|out of stock|❌",
  *       "key": "name",                         // or "button": the item's button (the one that opened it, or its label's)
- *       "key_pattern": "^item:(\\w+):"         // optional: the stable part of the button's data, in group 1
+ *       "key_pattern": "^item:(\\w+):",        // optional: the stable part of the button's data, in group 1
+ *       "name_prefix": "source"                // optional, with "key": "button": put the label of the menu
+ *                                              // button that opened the listing in front of each name, for bots
+ *                                              // whose nested menus list "USA 50 USD" under several brands
  *     },
  *     "credits_per_unit": "1"                  // credits per unit of the bot's price
  *
@@ -102,6 +105,7 @@ class RecipeParser
         $outOfStock = filled($extract['out_of_stock'] ?? null) ? $this->compile((string) $extract['out_of_stock'], true) : null;
         $creditsPerUnit = (float) ($recipe['credits_per_unit'] ?? 1);
         $keyByButton = ($extract['key'] ?? 'name') === 'button';
+        $prefixesSource = ($extract['name_prefix'] ?? null) === 'source';
 
         $items = [];
 
@@ -109,6 +113,8 @@ class RecipeParser
             if (! is_array($message) || ($message['details'] ?? false) === true) {
                 continue;
             }
+
+            $prefix = $prefixesSource ? $this->sourcePrefix($message) : null;
 
             foreach ($this->chunks($message, $scope) as [$chunk, $button]) {
                 if (preg_match($pattern, $chunk, $match) !== 1) {
@@ -125,6 +131,11 @@ class RecipeParser
                 }
 
                 $name = $this->sanitizer->clean($name);
+
+                if ($prefix !== null && ! str_contains($this->normalize($name), $this->normalize($prefix))) {
+                    $name = "{$prefix} · {$name}";
+                }
+
                 $key = $this->itemKey($name, $keyByButton ? $this->buttonKey($button, $keyPattern) : null);
 
                 $items[$key] = [
@@ -207,6 +218,21 @@ class RecipeParser
     }
 
     /**
+     * The label of the menu button that opened a listing, to put in front of
+     * its item names, or null when the listing was not opened by one. A
+     * trailing count such as "(12)" is left off.
+     *
+     * @param  array<array-key, mixed>  $message
+     */
+    private function sourcePrefix(array $message): ?string
+    {
+        $label = is_array($message['source_button'] ?? null) ? (string) ($message['source_button']['text'] ?? '') : '';
+        $label = trim(preg_replace('/\s*[(\[]\s*\d+\s*[)\]]\s*$/u', '', $this->sanitizer->clean($label)) ?? '');
+
+        return $label === '' ? null : $label;
+    }
+
+    /**
      * Trim each line and drop runs of blank lines, keeping the paragraphs.
      */
     private function tidy(string $text): string
@@ -248,6 +274,15 @@ class RecipeParser
 
         if (! str_contains($extract['pattern'], '(?<price>')) {
             $errors[] = 'The pattern needs a (?<price>...) group.';
+        }
+
+        if (isset($extract['name_prefix'])) {
+            if ($extract['name_prefix'] !== 'source') {
+                $errors[] = '"extract.name_prefix" must be "source".';
+            } elseif (($extract['key'] ?? 'name') !== 'button') {
+                // A name key would change with the prefix, and product pages could no longer be matched to items.
+                $errors[] = '"extract.name_prefix" needs "extract.key": "button".';
+            }
         }
 
         if (array_key_exists('pages', $recipe)) {

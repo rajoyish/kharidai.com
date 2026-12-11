@@ -22,7 +22,9 @@ use App\Models\SupplierCatalogExport;
 use App\Models\User;
 use App\Services\Telegram\AdminBot\EnrichmentAlerts;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Ai\Exceptions\InsufficientCreditsException;
@@ -80,6 +82,15 @@ class CatalogEnricher
     /** Finished runs older than this are deleted when a new one is queued. */
     private const KEEP_FINISHED_DAYS = 30;
 
+    /** Set when the provider reports the account out of credit; see pausedReason(). */
+    public const OUT_OF_CREDIT_CACHE_KEY = 'enrichment:out-of-credit';
+
+    /**
+     * Bytes of prompt per token, low on purpose so the estimate errs high:
+     * the catalog JSON (ids, slugs, keys) packs about two bytes into a token.
+     */
+    private const BYTES_PER_TOKEN = 2;
+
     /**
      * Run totals Telegram reports at the end, kept between requests.
      *
@@ -132,8 +143,10 @@ class CatalogEnricher
 
         $reason = match (true) {
             $this->blockedReason() !== null => $this->blockedReason(),
+            $trigger !== CatalogEnrichmentTrigger::Manual && ($paused = $this->pausedReason()) !== null => $paused,
             $export === null || ! $export->hasFile() => 'Export this supplier\'s catalog first (step 1).',
             $itemsCount > (int) config('enrichment.max_items') => "This export has {$itemsCount} items, more than AI enrichment takes at once. Enrich it locally.",
+            $trigger !== CatalogEnrichmentTrigger::Manual && $itemsCount > (int) config('enrichment.auto_max_items') => $this->tooManyToStartAlone($itemsCount),
             $this->inFlight($supplier)->contains(fn (CatalogEnrichment $run): bool => $run->isOfExport()) => 'This supplier is already queued or being enriched. Wait for it to finish.',
             default => null,
         };
@@ -167,6 +180,10 @@ class CatalogEnricher
             return $reason;
         }
 
+        if ($trigger !== CatalogEnrichmentTrigger::Manual && ($reason = $this->pausedReason()) !== null) {
+            return $reason;
+        }
+
         $inFlight = $this->inFlight($supplier);
         $exportIsComing = SupplierCatalogExport::query()
             ->where('supplier_id', $supplier->id)
@@ -190,19 +207,41 @@ class CatalogEnricher
         }
 
         $skip = $skipKeys->flip();
-        $items = $this->itemsWaitingForProposal($supplier)
+        $waiting = $this->itemsWaitingForProposal($supplier)
             ->reject(fn (array $item): bool => $skip->has($item['key']))
-            ->take((int) config('enrichment.max_items'))
-            ->values()
-            ->all();
+            ->values();
 
-        if ($items === []) {
+        if ($waiting->isEmpty()) {
             return 'No new items of this supplier wait for an AI proposal.';
         }
+
+        if ($trigger !== CatalogEnrichmentTrigger::Manual && $waiting->count() > (int) config('enrichment.auto_max_items')) {
+            return $this->tooManyToStartAlone($waiting->count());
+        }
+
+        $items = $waiting->take((int) config('enrichment.max_items'))->all();
 
         $this->queue($supplier, $admin, $trigger, $items, count($items));
 
         return null;
+    }
+
+    /**
+     * Why runs no longer start on their own, or null when they do: the
+     * provider said the account is out of credit, and every automatic run
+     * until someone tops it up would fail the same way. A run the admin
+     * starts is let through; its first answered request lifts the pause.
+     */
+    public function pausedReason(): ?string
+    {
+        return Cache::has(self::OUT_OF_CREDIT_CACHE_KEY)
+            ? 'AI enrichment is paused: the AI provider account ran out of credit. After topping it up, start a run from Admin → Imports; runs then start on their own again.'
+            : null;
+    }
+
+    private function tooManyToStartAlone(int $itemsCount): string
+    {
+        return "{$itemsCount} items wait for an AI proposal, more than a run starts for on its own (".(int) config('enrichment.auto_max_items').'). Check the scan found what you expect, then start it from Admin → Imports, or enrich the batch locally.';
     }
 
     /**
@@ -374,22 +413,27 @@ class CatalogEnricher
         $items = $file['items'];
         $model = (string) config('enrichment.model');
 
-        $run->update(['model' => $model, 'items_total' => count($items), 'items_done' => 0]);
-        $this->alerts->started($run, $this->requestsFor(count($items)));
-
         $context = $this->context->build($run->supplier);
         $agent = new SupplierCatalogEnricher(json_encode($context, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+        $promptTokens = (int) ceil(strlen($agent->instructions()) / self::BYTES_PER_TOKEN);
 
-        /** @var array<string, array<string, mixed>> $answers */
-        $answers = [];
-        /** @var list<array{name: string, type: string|null}> $declared */
-        $declared = [];
+        if ($promptTokens > (int) config('enrichment.max_prompt_tokens')) {
+            throw new EnrichmentFailed('The instructions and live catalog sent with every request come to about '.number_format($promptTokens).' tokens, above the limit of '.number_format((int) config('enrichment.max_prompt_tokens')).' (AI_ENRICHMENT_MAX_PROMPT_TOKENS). Nothing was sent. Enrich the file locally.');
+        }
 
-        foreach (array_chunk($items, max(1, (int) config('enrichment.items_per_request'))) as $chunk) {
+        ['answers' => $answers, 'categories' => $declared] = $this->resumableAnswers($run, $items);
+        $pending = array_values(array_filter($items, fn (array $item): bool => ! isset($answers[$item['key']])));
+
+        $run->update(['model' => $model, 'items_total' => count($items), 'items_done' => count($answers)]);
+        $this->alerts->started($run, $this->requestsFor(count($pending)));
+
+        foreach (array_chunk($pending, max(1, (int) config('enrichment.items_per_request'))) as $chunk) {
+            $this->ensureWithinBudget($run, count($answers));
+
             $reply = $this->ask($agent, $run, $chunk, $this->writtenProducts($answers), []);
             $answers = [...$answers, ...$reply['items']];
             array_push($declared, ...$reply['categories']);
-            $run->update(['items_done' => count($answers)]);
+            $run->update(['items_done' => count($answers), 'answers' => $this->savedAnswers($items, $answers, $declared)]);
         }
 
         $guidedTitles = collect($context['catalog'])->filter(fn (array $product): bool => $product['guides'] > 0)->map(fn (array $product): string => $this->titleKey($product['title']))->flip()->all();
@@ -425,6 +469,112 @@ class CatalogEnricher
         }
 
         $this->alerts->finished($run->refresh(), $this->runStats);
+    }
+
+    /**
+     * Answers already paid for: the run's own, from an earlier attempt, and
+     * those of the supplier's recently stopped runs, for items that still
+     * read the same. Newest first, so a later answer wins.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return array{answers: array<string, array<string, mixed>>, categories: list<array{name: string, type: string|null}>}
+     */
+    private function resumableAnswers(CatalogEnrichment $run, array $items): array
+    {
+        $names = array_column($items, 'name', 'key');
+        $sources = CatalogEnrichment::query()
+            ->where('supplier_id', $run->supplier_id)
+            ->whereKeyNot($run->id)
+            ->where('status', CatalogEnrichmentStatus::Failed)
+            ->whereNotNull('answers')
+            ->where('finished_at', '>', now()->subHours((int) config('enrichment.resume_within_hours')))
+            ->latest('finished_at')
+            ->get()
+            ->prepend($run);
+
+        $answers = [];
+        $categories = [];
+
+        foreach ($sources as $source) {
+            $reused = false;
+
+            foreach ((array) ($source->answers['items'] ?? []) as $key => $saved) {
+                $key = (string) $key;
+
+                if (! isset($answers[$key]) && isset($names[$key]) && is_array($saved['answer'] ?? null) && ($saved['name'] ?? null) === $names[$key]) {
+                    $answers[$key] = $saved['answer'];
+                    $reused = true;
+                }
+            }
+
+            if ($reused) {
+                array_push($categories, ...array_values(array_filter((array) ($source->answers['categories'] ?? []), is_array(...))));
+            }
+        }
+
+        return ['answers' => $answers, 'categories' => $categories];
+    }
+
+    /**
+     * The answers as saved on the run: each with the item's name as it was
+     * sent, so a renamed item is asked again instead of reusing its answer.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @param  array<string, array<string, mixed>>  $answers
+     * @param  list<array{name: string, type: string|null}>  $declared
+     * @return array{items: array<string, array{name: string, answer: array<string, mixed>}>, categories: list<array{name: string, type: string|null}>}
+     */
+    private function savedAnswers(array $items, array $answers, array $declared): array
+    {
+        $saved = [];
+
+        foreach ($items as $item) {
+            if (isset($answers[$item['key']])) {
+                $saved[$item['key']] = ['name' => $item['name'], 'answer' => $answers[$item['key']]];
+            }
+        }
+
+        return ['items' => $saved, 'categories' => $declared];
+    }
+
+    /**
+     * Stop the run once it has used its token budget. Answers so far are
+     * already saved on the run, so a later run carries on from them.
+     *
+     * @throws EnrichmentFailed
+     */
+    private function ensureWithinBudget(CatalogEnrichment $run, int $answered): void
+    {
+        $used = $run->input_tokens + $run->output_tokens;
+        $budget = (int) config('enrichment.max_run_tokens');
+
+        if ($used < $budget) {
+            return;
+        }
+
+        throw new EnrichmentFailed('Stopped after using '.number_format($used).' tokens, the limit for one run (AI_ENRICHMENT_MAX_RUN_TOKENS). The '.$answered.' '.Str::plural('item', $answered).' answered so far are kept: start the run again to carry on, or enrich the file locally.');
+    }
+
+    /**
+     * Whether the provider refused the request for want of credit. The SDK
+     * recognises Anthropic's own wording; an Anthropic-compatible proxy has
+     * its own, such as a 403 with {"code":"INSUFFICIENT_BALANCE"}.
+     */
+    private function isOutOfCredit(Throwable $exception): bool
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof InsufficientCreditsException) {
+                return true;
+            }
+
+            $text = mb_strtolower($current->getMessage().' '.($current instanceof RequestException ? $current->response->body() : ''));
+
+            if (preg_match('/insufficient[_ ](account[_ ])?(balance|credits?|funds|quota)|credit balance is too low|out of credits?/', $text) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -560,6 +710,8 @@ class CatalogEnricher
         $failing = array_values(array_filter($file['items'], fn (array $item): bool => isset($fixes[$item['key']])));
 
         foreach (array_chunk($failing, max(1, (int) config('enrichment.items_per_request'))) as $chunk) {
+            $this->ensureWithinBudget($run, count($answers));
+
             $reply = $this->ask($agent, $run, $chunk, $this->writtenProducts($answers), $fixes);
             $answers = [...$answers, ...$reply['items']];
             array_push($declared, ...$reply['categories']);
@@ -600,9 +752,13 @@ class CatalogEnricher
                 );
             } catch (InvalidApiKeyException) {
                 throw new EnrichmentFailed('The AI provider refused the API key. Check the key in the server .env.');
-            } catch (InsufficientCreditsException) {
-                throw new EnrichmentFailed('The AI provider account has no credit left. Top it up, or enrich the file locally.');
             } catch (Throwable $exception) {
+                if ($this->isOutOfCredit($exception)) {
+                    Cache::forever(self::OUT_OF_CREDIT_CACHE_KEY, now()->toIso8601String());
+
+                    throw new EnrichmentFailed('The AI provider account has no credit left, so runs no longer start on their own. Top it up, then start a run from Admin → Imports, or enrich the file locally.');
+                }
+
                 $lastProblem = null;
 
                 if ($attempt === $attempts) {
@@ -614,6 +770,7 @@ class CatalogEnricher
                 continue;
             }
 
+            Cache::forget(self::OUT_OF_CREDIT_CACHE_KEY);
             $run->increment('requests_count');
             $run->increment('input_tokens', $response->usage->inputTokens);
             $run->increment('output_tokens', $response->usage->outputTokens);
@@ -699,7 +856,7 @@ class CatalogEnricher
         ];
 
         if ($writtenProducts !== []) {
-            $sections[] = "Products already written for earlier items of this file. Reuse their exact title, type, description, seo fields and category_slugs for further plans of the same offering, and never repeat one of their variant names:\n"
+            $sections[] = "Products already written for earlier items of this file. Reuse their exact title, type and category_slugs for further plans of the same offering, and never repeat one of their variant names. Their description and SEO fields are copied from the first plan, so write those as one short sentence each:\n"
                 .json_encode($writtenProducts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         }
 
@@ -716,10 +873,12 @@ class CatalogEnricher
 
     /**
      * Products written so far in this run, once each, so later chunks put
-     * further plans under the same product.
+     * further plans under the same product. Only what a later plan must
+     * match: assemble() copies the first plan's description and SEO onto
+     * every plan, and this list is re-sent, growing, with every request.
      *
      * @param  array<string, array<string, mixed>>  $answers
-     * @return list<array<string, mixed>>
+     * @return list<array{title: mixed, type: mixed, category_slugs: mixed, variant_names: list<mixed>}>
      */
     private function writtenProducts(array $answers): array
     {
@@ -731,9 +890,6 @@ class CatalogEnricher
             $products[$titleKey] ??= [
                 'title' => $answer['product']['title'] ?? null,
                 'type' => $answer['product']['type'] ?? null,
-                'description' => $answer['product']['description'] ?? null,
-                'seo_title' => $answer['product']['seo_title'] ?? null,
-                'seo_description' => $answer['product']['seo_description'] ?? null,
                 'category_slugs' => $answer['product']['category_slugs'] ?? [],
                 'variant_names' => [],
             ];

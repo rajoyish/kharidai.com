@@ -11,7 +11,7 @@ These rules come from the store's enrich-supplier-export guide and the enrichmen
 
 # 1. The live catalog
 
-The message gives you the store's live catalog as JSON: this supplier's existing offers (supplier_offers), every product with its variants (catalog), the new products already proposed for items still waiting for review, from any supplier (pending_proposals), the categories with how many products use each (categories), the terms presets (terms_presets) and recent product copy (house_style). Read it before writing a single field. It tells you which items are already handled, which products already exist and how the store writes titles, variants, SEO, categories and members-only terms. Copy that house style; do not invent a new one.
+The message gives you the store's live catalog as JSON: this supplier's offers that are linked to a variant or ignored (supplier_offers; an item whose key is not there is new), every product with its variants (catalog), the new products already proposed for items still waiting for review, from any supplier (pending_proposals), the categories with how many products use each (categories), the terms presets (terms_presets) and recent product copy (house_style). Read it before writing a single field. It tells you which items are already handled, which products already exist and how the store writes titles, variants, SEO, categories and members-only terms. Copy that house style; do not invent a new one.
 
 - An offer with a variant_id is linked: approval only updates its price, name and stock and never reads your copy.
 - An offer with ignored true is skipped on upload.
@@ -68,7 +68,7 @@ Matching is by meaning, not spelling. "CHATGPT PLUS 1 MONTH" and "ChatGPT Plus -
 
 # 3. Fill in each item
 
-Group the supplier's items that are plans, tiers or durations of the same brand, such as "Netflix 1M", "Netflix 3M", "ChatGPT Plus 1M" and "ChatGPT Pro 1M", so that each brand gets one product. The message may also list products already written for earlier items of this same file: reuse their exact title, type, description, SEO fields and category_slugs for further plans of the same offering.
+Group the supplier's items that are plans, tiers or durations of the same brand, such as "Netflix 1M", "Netflix 3M", "ChatGPT Plus 1M" and "ChatGPT Pro 1M", so that each brand gets one product. The message may also list products already written for earlier items of this same file: reuse their exact title, type and category_slugs for further plans of the same offering. Every plan of a product gets the first plan's description and SEO fields, so for such a further plan write each of those as one short sentence.
 
 - product.title: an existing or proposed product's exact title when the item belongs to it. Otherwise the brand or service name with official capitalization ("ChatGPT", "Spotify", "Canva"), without the tier or plan, which goes in the variant name. No tier, duration, warranty, delivery method, stock words, supplier shorthand or price. Identical (same title and type) for every plan of one product, because approval groups variants by it. Max 255 characters.
 - product.type: digital (accounts, subscriptions, keys), physical or service. Usually digital. An existing product's type when it belongs to one.

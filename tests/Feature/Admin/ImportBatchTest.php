@@ -12,10 +12,12 @@ use App\Models\ImportBatchItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Supplier;
+use App\Models\SupplierCatalogExport;
 use App\Models\SupplierOffer;
 use App\Models\User;
 use App\Models\WalletTopUp;
 use App\Services\CatalogImport\ImportBatchBuilder;
+use App\Services\Telegram\Scanner\ApplyScanObservations;
 use Illuminate\Http\UploadedFile;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -686,6 +688,55 @@ it('keeps an enriched proposal when a later raw scan sees the same item', functi
         ->and($result->refreshedCount)->toBe(1)
         ->and($waiting->payload['product'])->toBe($proposal)
         ->and($waiting->payload)->toMatchArray(['name' => 'LUMAPAD pro 1 mo', 'cost_credits' => '2.75000000', 'in_stock' => false]);
+});
+
+it('renames an unlinked offer and its raw waiting listing when a later scan reads a fuller name', function () {
+    $supplier = Supplier::factory()->create();
+    $offer = SupplierOffer::factory()->for($supplier)->unlinked()->create(['supplier_item_key' => 'btn:a1', 'supplier_item_name' => 'USA 50 Usd']);
+    $raw = ['name' => 'USA 50 Usd', 'cost_credits' => '47.94000000', 'in_stock' => true, 'product' => ['title' => 'USA 50 Usd', 'type' => 'digital'], 'variant' => ['name' => 'USA 50 Usd']];
+    $waiting = pendingImportItem($supplier, ['supplier_item_key' => 'btn:a1', 'payload' => $raw]);
+
+    app(ApplyScanObservations::class)->apply($supplier, [
+        ['key' => 'btn:a1', 'name' => 'Example Cards · USA 50 Usd', 'cost_credits' => '47.94', 'in_stock' => true],
+    ], false, ImportBatchSource::Scan);
+
+    $waiting->refresh();
+    expect($offer->refresh()->supplier_item_name)->toBe('Example Cards · USA 50 Usd')
+        ->and($waiting->payload['name'])->toBe('Example Cards · USA 50 Usd')
+        ->and($waiting->payload['product']['title'])->toBe('Example Cards · USA 50 Usd')
+        ->and($waiting->payload['variant']['name'])->toBe('Example Cards · USA 50 Usd');
+});
+
+it('downloads a waiting batch\'s new items as an import file for a local agent', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $supplier = Supplier::factory()->create(['name' => 'Example Shop']);
+    SupplierCatalogExport::factory()->for($supplier)->ready([['key' => 'btn:a1', 'name' => 'NETFLIX 1M', 'cost_credits' => '2.5', 'in_stock' => true, 'supplier_description' => 'Format: Mail | Pass']])->create();
+    $batch = ImportBatch::factory()->for($supplier)->create(['created_at' => '2026-12-11 06:13:00']);
+    $waiting = fn (string $key, string $name, array $attributes = []): ImportBatchItem => ImportBatchItem::factory()->for($batch, 'batch')->create([
+        'supplier_item_key' => $key,
+        'payload' => ['name' => $name, 'cost_credits' => '2.50000000', 'in_stock' => true],
+        ...$attributes,
+    ]);
+    $waiting('btn:a1', 'NETFLIX 1M');
+    $waiting('btn:a2', 'NETFLIX 3M', ['status' => ImportItemStatus::Applied]);
+    $waiting('btn:a3', 'NETFLIX 6M', ['kind' => ImportItemKind::Changed]);
+
+    $response = $this->actingAs($admin)->get(route('admin.imports.download', $batch));
+
+    $response->assertOk()->assertDownload('example-shop-batch-20261211-061300.json');
+    $file = json_decode($response->streamedContent(), true);
+    expect($file['full_catalog'])->toBeFalse()
+        ->and(array_column($file['items'], 'key'))->toBe(['btn:a1'])
+        ->and($file['items'][0]['supplier_description'])->toBe('Format: Mail | Pass');
+});
+
+it('refuses to download a batch that is no longer waiting for review', function () {
+    $admin = User::factory()->create(['is_admin' => true]);
+    $item = pendingImportItem(Supplier::factory()->create());
+    $item->batch->update(['status' => ImportBatchStatus::Applied]);
+
+    $this->actingAs($admin)->get(route('admin.imports.download', $item->batch))->assertConflict();
+    $this->actingAs(User::factory()->create())->get(route('admin.imports.download', $item->batch))->assertForbidden();
 });
 
 it('tells the admin about a change already waiting in an earlier batch', function () {
