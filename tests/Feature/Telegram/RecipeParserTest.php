@@ -62,6 +62,37 @@ it('reads prices from button labels, keyed by the stable part of each button', f
         ->and($onSecondPage)->toBe($onFirstPage);
 });
 
+it('puts the menu that opened a listing in front of names that lack it, when asked', function () {
+    $extract = ['scope' => 'buttons', 'pattern' => '^(?<name>.+?)\s+-\s+(?<price>[\d.]+)\s*\$$', 'key' => 'button', 'key_pattern' => '^prod:(\w+)$', 'name_prefix' => 'source'];
+    $listing = fn (string $brand, array $buttons): array => [
+        'text' => 'Choose a card',
+        'source_button' => ['text' => $brand, 'data' => base64_encode("brand:{$brand}")],
+        'buttons' => array_map(fn (array $button): array => [['text' => $button[0], 'data' => base64_encode("prod:{$button[1]}")]], $buttons),
+    ];
+
+    $items = parseMessages($extract, [
+        $listing('Example Cards (12)', [['USA 50 Usd - 47.94 $', 'a1']]),
+        $listing('Other Cards', [['USA 50 Usd - 52.89 $', 'b1'], ['Other Cards Gold - 3 $', 'b2']]),
+        ['text' => 'No menu opened this', 'buttons' => [[['text' => 'Loose Item - 1 $', 'data' => base64_encode('prod:c1')]]]],
+    ]);
+
+    expect(array_column($items, 'name', 'key'))->toBe([
+        'btn:a1' => 'Example Cards · USA 50 Usd',
+        'btn:b1' => 'Other Cards · USA 50 Usd',
+        'btn:b2' => 'Other Cards Gold',
+        'btn:c1' => 'Loose Item',
+    ]);
+});
+
+it('refuses a name prefix other than the source menu, or without button keys', function () {
+    $parser = app(RecipeParser::class);
+
+    expect($parser->errors(['extract' => ['pattern' => '(?<price>\d+)', 'key' => 'button', 'name_prefix' => 'path']]))
+        ->toBe(['"extract.name_prefix" must be "source".'])
+        ->and($parser->errors(['extract' => ['pattern' => '(?<price>\d+)', 'name_prefix' => 'source']]))
+        ->toBe(['"extract.name_prefix" needs "extract.key": "button".']);
+});
+
 it('refuses a recipe with an unknown scope or a broken key pattern', function () {
     expect(app(RecipeParser::class)->errors(['extract' => ['scope' => 'everything', 'pattern' => '(?<price>\d+)', 'key_pattern' => '(']]))
         ->toBe(['"extract.scope" must be "line", "message" or "buttons".', '"extract.key_pattern" is not a valid regular expression.']);

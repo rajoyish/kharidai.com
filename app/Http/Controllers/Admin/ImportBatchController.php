@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\CostBasis;
 use App\Enums\ImportBatchSource;
+use App\Enums\ImportBatchStatus;
 use App\Enums\ImportItemDecision;
 use App\Enums\ImportItemKind;
 use App\Enums\ImportItemStatus;
@@ -20,6 +21,7 @@ use App\Services\CatalogImport\CatalogEnricher;
 use App\Services\CatalogImport\ImportBatchBuilder;
 use App\Services\CatalogImport\ImportBatchSchema;
 use App\Services\CatalogImport\ImportFileCheck;
+use App\Services\CatalogImport\SupplierBatchExporter;
 use App\Services\Procurement\PriceCalculator;
 use App\Services\Procurement\SupplierPricingRule;
 use App\Services\Telegram\Scanner\ScanSupplier;
@@ -32,6 +34,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Review and approve supplier catalogs before they reach the store.
@@ -61,6 +64,7 @@ class ImportBatchController extends Controller
             ->withCount([
                 'items',
                 'items as pending_items_count' => fn ($query) => $query->where('status', ImportItemStatus::Pending),
+                'items as waiting_new_items_count' => fn ($query) => $query->where('status', ImportItemStatus::Pending)->where('kind', ImportItemKind::New),
             ])
             ->latest('id')
             ->paginate(self::PER_PAGE)
@@ -72,6 +76,7 @@ class ImportBatchController extends Controller
                 'status_label' => $batch->status->label(),
                 'items_count' => $batch->getAttribute('items_count'),
                 'pending_items_count' => $batch->getAttribute('pending_items_count'),
+                'can_download' => $batch->status === ImportBatchStatus::Pending && $batch->getAttribute('waiting_new_items_count') > 0,
                 'creator_name' => $batch->creator?->name,
                 'created_at' => $batch->created_at?->toIso8601String(),
             ]);
@@ -122,6 +127,26 @@ class ImportBatchController extends Controller
             ->json($this->categoryReference(), options: JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
             ->header('Content-Disposition', 'attachment; filename="categories.json"')
             ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * A waiting batch's new items as an import file, for a local agent to
+     * enrich without scanning the supplier's bot again. Uploading the
+     * enriched file brings the waiting items up to date (ImportBatchBuilder).
+     */
+    public function download(ImportBatch $import, SupplierBatchExporter $exporter): StreamedResponse
+    {
+        abort_unless($import->status === ImportBatchStatus::Pending, 409, 'Only a batch waiting for review can be downloaded.');
+
+        $items = $exporter->itemsOfBatch($import);
+        abort_if($items === [], 409, 'This batch has no new items waiting for review.');
+
+        $contents = $exporter->encode($exporter->file($items, false));
+        $name = Str::slug($import->supplier->name).'-batch-'.$import->created_at?->format('Ymd-His').'.json';
+
+        return response()->streamDownload(function () use ($contents): void {
+            echo $contents;
+        }, $name, ['Content-Type' => 'application/json; charset=UTF-8', 'Cache-Control' => 'no-store']);
     }
 
     /**

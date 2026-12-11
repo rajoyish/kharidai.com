@@ -39,6 +39,7 @@ use Illuminate\Support\Str;
  * @property array<string, mixed>|null $result
  * @property array{passed: bool, items_count: int, errors: list<array{item: int|null, key: string|null, name: string|null, messages: list<string>}>, warnings: list<string>}|null $check
  * @property list<array{key: string, name: string, decision: string, target: string|null, note: string|null}>|null $review_plan
+ * @property array{items: array<string, array{name: string, answer: array<string, mixed>}>, categories: list<array{name: string, type: string|null}>}|null $answers The model's answers by item key, saved after every request.
  * @property CarbonImmutable|null $source_read_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -46,7 +47,7 @@ use Illuminate\Support\Str;
  * @property User|null $requester
  * @property ImportBatch|null $importBatch
  */
-#[Fillable(['supplier_id', 'trigger', 'items', 'import_batch_id', 'requested_by', 'status', 'model', 'error', 'requested_at', 'started_at', 'finished_at', 'process_id', 'process_host', 'items_total', 'items_done', 'requests_count', 'input_tokens', 'output_tokens', 'last_run_seconds', 'result', 'check', 'review_plan', 'source_read_at'])]
+#[Fillable(['supplier_id', 'trigger', 'items', 'import_batch_id', 'requested_by', 'status', 'model', 'error', 'requested_at', 'started_at', 'finished_at', 'process_id', 'process_host', 'items_total', 'items_done', 'requests_count', 'input_tokens', 'output_tokens', 'last_run_seconds', 'result', 'check', 'review_plan', 'answers', 'source_read_at'])]
 class CatalogEnrichment extends Model
 {
     /** @use HasFactory<CatalogEnrichmentFactory> */
@@ -74,6 +75,7 @@ class CatalogEnrichment extends Model
             'result' => 'array',
             'check' => 'array',
             'review_plan' => 'array',
+            'answers' => 'array',
             'source_read_at' => 'datetime',
         ];
     }

@@ -90,6 +90,12 @@ class ApplyScanObservations
                     'last_seen_at' => now(),
                 ]);
 
+                // An unlinked offer just follows the listing; a linked one's
+                // rename goes to review below and keeps its name until then.
+                if ($offer->product_variant_id === null) {
+                    $offer->supplier_item_name = $observation['name'];
+                }
+
                 if ($offer->isDirty(['cost_credits', 'in_stock'])) {
                     $offer->last_changed_at = now();
                     $updated++;

@@ -66,12 +66,19 @@ class EnrichmentContext
     }
 
     /**
+     * The supplier's offers the model has a rule for: linked to a variant,
+     * or ignored. An unlinked offer is an item waiting for review, so it is
+     * already in the request as an item; listing every one again in the
+     * instructions, which every request re-sends, once made a large backlog
+     * cost several times what its items did.
+     *
      * @return array<int, array<string, mixed>>
      */
     private function offers(Supplier $supplier): array
     {
         return SupplierOffer::query()
             ->where('supplier_id', $supplier->id)
+            ->where(fn ($query) => $query->whereNotNull('product_variant_id')->orWhereNotNull('ignored_at'))
             ->with('variant.product:id,title')
             ->orderBy('id')
             ->get()

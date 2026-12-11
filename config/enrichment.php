@@ -50,7 +50,32 @@ return [
     'timeout_seconds' => (int) env('AI_ENRICHMENT_TIMEOUT_SECONDS', 180),
     'max_tokens' => (int) env('AI_ENRICHMENT_MAX_TOKENS', 32000),
     'attempts' => 2,
-    'max_items' => 600,
+    'max_items' => 300,
+
+    /*
+    | Spending guards. A run the admin did not start (after an export or a
+    | scan) only starts for a small backlog: a scan that suddenly finds
+    | hundreds of items more likely misread the bot, and the admin decides
+    | whether that is worth paying for.
+    |
+    | Every request re-sends the instructions and the live catalog, so their
+    | size multiplies with the request count. Some Anthropic-compatible
+    | proxies also bill a whole request at a higher rate once its prompt
+    | passes about 100k tokens. A run whose instructions alone would come
+    | near that is refused before the first request, and a run stops once it
+    | has used `max_run_tokens` (input, cached input and output together).
+    | Answers written so far are kept, so a later run carries on from there.
+    |
+    | auto_max_items      : the largest backlog a run starts for on its own.
+    | max_prompt_tokens   : the largest the instructions may be, estimated.
+    | max_run_tokens      : the most one run may use before it stops.
+    | resume_within_hours : how long a stopped run's answers are reused.
+    */
+
+    'auto_max_items' => (int) env('AI_ENRICHMENT_AUTO_MAX_ITEMS', 60),
+    'max_prompt_tokens' => (int) env('AI_ENRICHMENT_MAX_PROMPT_TOKENS', 60000),
+    'max_run_tokens' => (int) env('AI_ENRICHMENT_MAX_RUN_TOKENS', 1500000),
+    'resume_within_hours' => (int) env('AI_ENRICHMENT_RESUME_WITHIN_HOURS', 168),
 
     /*
     | Runs start on their own after every export and every scan that leaves
