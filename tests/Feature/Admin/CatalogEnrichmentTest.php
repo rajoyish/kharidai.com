@@ -464,6 +464,49 @@ it('lists only enrichment runs whose review is not over', function () {
             === collect([$inReview, $latestExport, $scanWaiting, $running])->pluck('id')->sort()->values()->all()));
 });
 
+it('lists a failed run only while it is its supplier\'s newest and not dismissed', function () {
+    $failed = fn (Supplier $supplier, array $attributes = []): CatalogEnrichment => CatalogEnrichment::factory()->for($supplier)->create([
+        'status' => CatalogEnrichmentStatus::Failed,
+        'error' => 'The AI provider account has no credit left.',
+        ...$attributes,
+    ]);
+
+    $repeating = Supplier::factory()->create();
+    $failed($repeating, ['updated_at' => now()->subHours(2)]);
+    $newestFailure = $failed($repeating, ['updated_at' => now()->subHour()]);
+
+    $recovered = Supplier::factory()->create();
+    $failed($recovered, ['updated_at' => now()->subHour()]);
+    $retry = CatalogEnrichment::factory()->for($recovered)->create(['status' => CatalogEnrichmentStatus::Running]);
+
+    $failed(Supplier::factory()->create(), ['dismissed_at' => now()]);
+
+    $this->actingAs($this->admin)->get(route('admin.imports.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('enrichments', fn ($runs): bool => collect($runs)->pluck('id')->sort()->values()->all()
+            === collect([$newestFailure, $retry])->pluck('id')->sort()->values()->all()));
+});
+
+it('dismisses a failed run but keeps its record for retries', function () {
+    $run = CatalogEnrichment::factory()->create(['status' => CatalogEnrichmentStatus::Failed, 'error' => 'Out of credit.']);
+
+    $this->actingAs($this->admin)
+        ->post(route('admin.imports.enrichments.dismiss', $run))
+        ->assertRedirect();
+
+    expect($run->fresh()->dismissed_at)->not->toBeNull();
+});
+
+it('refuses to dismiss a run that has not failed', function () {
+    $run = CatalogEnrichment::factory()->create(['status' => CatalogEnrichmentStatus::Running]);
+
+    $this->actingAs($this->admin)
+        ->post(route('admin.imports.enrichments.dismiss', $run))
+        ->assertStatus(409);
+
+    expect($run->fresh()->dismissed_at)->toBeNull();
+});
+
 it('leaves new items to the run of an export that is on its way', function () {
     $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
     waitingItem($supplier, 'btn:1', 'NETFLIX 1M');

@@ -1,8 +1,16 @@
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
-import { AlertTriangle, Download, ListChecks, Sparkles } from 'lucide-react';
+import {
+    AlertTriangle,
+    CircleAlert,
+    Download,
+    ListChecks,
+    Sparkles,
+    X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
     createBatch,
+    dismiss as dismissEnrichment,
     download as downloadEnrichment,
     reviewWaiting,
     store as storeEnrichment,
@@ -224,7 +232,7 @@ export function AiEnrichCard({
                 )}
 
                 {!status.blocked_reason && (
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                         <Button
                             type="button"
                             variant="outline"
@@ -253,7 +261,7 @@ export function AiEnrichCard({
                 )}
 
                 {enrichments.length > 0 && (
-                    <ul className="divide-y rounded-md border">
+                    <ul className="divide-y overflow-hidden rounded-lg border">
                         {enrichments.map((entry) => (
                             <EnrichmentRow key={entry.id} entry={entry} />
                         ))}
@@ -273,6 +281,7 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
     const batchError = (batch.errors as Partial<Record<string, string>>)
         .enrichment;
     const [isPlanOpen, setPlanOpen] = useState(false);
+    const [isDismissing, setDismissing] = useState(false);
     const isInFlight = entry.status === 'pending' || entry.status === 'running';
     const file = entry.file;
     const actionable =
@@ -281,14 +290,17 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
         ) ?? [];
 
     return (
-        <li className="grid gap-3 px-4 py-3">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <div className="grid min-w-0 flex-1 gap-1">
-                    <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">
+        <li className="grid min-w-0 gap-3 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="grid min-w-0 flex-1 gap-1.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-semibold">
                             {entry.supplier_name}
                         </span>
-                        <Badge variant={statusVariant[entry.status]}>
+                        <Badge
+                            variant={statusVariant[entry.status]}
+                            className="shrink-0"
+                        >
                             {entry.status_label}
                         </Badge>
                     </div>
@@ -320,15 +332,45 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
                         />
                     )}
                 </div>
-                {file && (
-                    <Button asChild variant="outline" size="sm">
-                        <a href={downloadEnrichment.url(entry.id)} download>
-                            <Download />
-                            {entry.status === 'ready'
-                                ? 'Download JSON'
-                                : 'Download last file'}
-                        </a>
-                    </Button>
+                {(file || entry.status === 'failed') && (
+                    <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+                        {file && (
+                            <Button asChild variant="outline" size="sm">
+                                <a
+                                    href={downloadEnrichment.url(entry.id)}
+                                    download
+                                >
+                                    <Download />
+                                    {entry.status === 'ready'
+                                        ? 'Download JSON'
+                                        : 'Download last file'}
+                                </a>
+                            </Button>
+                        )}
+                        {entry.status === 'failed' && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isDismissing}
+                                onClick={() =>
+                                    router.post(
+                                        dismissEnrichment.url(entry.id),
+                                        {},
+                                        {
+                                            preserveScroll: true,
+                                            onStart: () => setDismissing(true),
+                                            onFinish: () =>
+                                                setDismissing(false),
+                                        },
+                                    )
+                                }
+                            >
+                                <X />
+                                Dismiss
+                            </Button>
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -380,7 +422,7 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
 
                     {file.check?.passed && entry.import_batch_id === null && (
                         <form
-                            className="flex flex-wrap items-center gap-4"
+                            className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4"
                             onSubmit={(event) => {
                                 event.preventDefault();
                                 batch.post(createBatch.url(entry.id));
@@ -434,9 +476,13 @@ function EnrichmentSummary({ entry }: { entry: CatalogEnrichment }) {
                     {entry.requester_name && ` by ${entry.requester_name}`}
                 </p>
             )}
-            {entry.status === 'failed' && (
-                <p className="text-sm text-destructive">
-                    {entry.error} Step 2&apos;s local route below still works.
+            {entry.status === 'failed' && entry.error && (
+                <p className="mt-1 flex gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm break-words text-destructive">
+                    <CircleAlert
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden
+                    />
+                    <span className="min-w-0">{entry.error}</span>
                 </p>
             )}
             {(entry.status === 'ready' || entry.status === 'failed') &&
