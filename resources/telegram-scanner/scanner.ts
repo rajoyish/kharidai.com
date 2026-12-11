@@ -520,6 +520,42 @@ async function collect(request: Request): Promise<void> {
         return waitForReply(before, message);
     };
 
+    /** The button of `message` that `target` names: by callback data, else by label. */
+    const findButton = (message: Api.Message, target: CollectedButton) =>
+        (message.buttons ?? [])
+            .flat()
+            .find((candidate) =>
+                target.data !== null
+                    ? candidate.data !== undefined &&
+                      Buffer.from(candidate.data).toString('base64') ===
+                          target.data
+                    : candidate.text === target.text,
+            );
+
+    /**
+     * Some bots' "back" skips a level: a product page's "Back to list" returns
+     * to the category's first screen (its countries or models), not to the
+     * plans the product was listed in. Given the button that opened a listing,
+     * this opens the listing again when `current` is the screen that button
+     * is on, and otherwise leaves `current` as it is.
+     */
+    const reopenFrom =
+        (opener: CollectedButton) =>
+        async (current: Api.Message): Promise<Api.Message> => {
+            await current.getButtons();
+            const button = findButton(current, opener);
+
+            if (!button) {
+                return current;
+            }
+
+            await pause();
+            const before = await latestId();
+            await button.click({});
+
+            return waitForReply(before, current);
+        };
+
     let current: Api.Message | null = null;
 
     // Errors name the step by number, never by its text: the recipe is stored
@@ -568,7 +604,8 @@ async function collect(request: Request): Promise<void> {
     /**
      * Walk every page of a listing, stopping on repeated pages or once there is
      * no `next` button. Passes `restorePage` so `openEach` can return to the
-     * active page when a bot's `back` button resets pagination to page 1.
+     * active page when a bot's `back` button resets pagination to page 1,
+     * or, with `reopen`, left the listing for the screen that opened it.
      */
     async function walkPages(
         start: Api.Message,
@@ -577,6 +614,7 @@ async function collect(request: Request): Promise<void> {
             page: Api.Message,
             restorePage: (current: Api.Message) => Promise<Api.Message>,
         ) => Promise<Api.Message>,
+        reopen?: (current: Api.Message) => Promise<Api.Message>,
     ): Promise<Api.Message> {
         let page: Api.Message | null = start;
         let latest: Api.Message = start;
@@ -606,6 +644,14 @@ async function collect(request: Request): Promise<void> {
             const restorePage = async (
                 current: Api.Message,
             ): Promise<Api.Message> => {
+                if (pageFingerprint(current) === fp) {
+                    return current;
+                }
+
+                if (reopen) {
+                    current = await reopen(current);
+                }
+
                 if (
                     pageNumber === 0 ||
                     !pages ||
@@ -640,7 +686,7 @@ async function collect(request: Request): Promise<void> {
                 break;
             }
 
-            if (pageNumber > 0 && pageFingerprint(latest) !== fp) {
+            if (pageFingerprint(latest) !== fp) {
                 latest = await restorePage(latest);
             }
 
@@ -703,9 +749,11 @@ async function collect(request: Request): Promise<void> {
                     return openDetails(after, restoreReplyPage);
                 };
 
+                const reopen = reopenFrom(target);
+
                 return opener.pages
-                    ? walkPages(reply, opener.pages, visitReplyPage)
-                    : visitReplyPage(reply, async (current) => current);
+                    ? walkPages(reply, opener.pages, visitReplyPage, reopen)
+                    : visitReplyPage(reply, reopen);
             },
             restorePage,
         );
@@ -747,17 +795,6 @@ async function collect(request: Request): Promise<void> {
                     : null,
             }));
 
-        const findTarget = (message: Api.Message, target: CollectedButton) =>
-            (message.buttons ?? [])
-                .flat()
-                .find((candidate) =>
-                    target.data !== null
-                        ? candidate.data !== undefined &&
-                          Buffer.from(candidate.data).toString('base64') ===
-                              target.data
-                        : candidate.text === target.text,
-                );
-
         let current = listing;
 
         for (const target of targets) {
@@ -766,12 +803,12 @@ async function collect(request: Request): Promise<void> {
             }
 
             await current.getButtons();
-            let button = findTarget(current, target);
+            let button = findButton(current, target);
 
             if (!button && restorePage) {
                 current = await restorePage(current);
                 await current.getButtons();
-                button = findTarget(current, target);
+                button = findButton(current, target);
             }
 
             if (!button) {
@@ -810,7 +847,14 @@ async function collect(request: Request): Promise<void> {
                 target,
             );
 
-            if (opener.back) {
+            await reply.getButtons();
+
+            // A bot whose "back" skips a level (see reopenFrom) can leave
+            // the scan on this listing already: going back from it would
+            // leave the listing instead.
+            if (findButton(reply, target)) {
+                current = reply;
+            } else if (opener.back) {
                 const back = await click(reply, opener.back);
 
                 if (!back) {
