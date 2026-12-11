@@ -217,6 +217,7 @@ Route::middleware(['auth', 'verified', 'not-banned', 'admin'])->prefix('admin')-
     Route::post('imports/enrichments/review-waiting', [CatalogEnrichmentController::class, 'reviewWaiting'])->name('imports.enrichments.review-waiting');
     Route::get('imports/enrichments/{enrichment}/download', [CatalogEnrichmentController::class, 'download'])->name('imports.enrichments.download');
     Route::post('imports/enrichments/{enrichment}/batch', [CatalogEnrichmentController::class, 'createBatch'])->name('imports.enrichments.batch');
+    Route::post('imports/enrichments/{enrichment}/dismiss', [CatalogEnrichmentController::class, 'dismiss'])->name('imports.enrichments.dismiss');
     Route::get('imports/{import}', [ImportBatchController::class, 'show'])->name('imports.show');
     Route::get('imports/{import}/download', [ImportBatchController::class, 'download'])->name('imports.download');
     Route::post('imports/{import}/apply', [ImportBatchController::class, 'apply'])->name('imports.apply');

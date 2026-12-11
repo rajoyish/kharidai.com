@@ -43,7 +43,8 @@ class CatalogEnrichmentController extends Controller
      * page. A finished run whose review is over is left out: one whose batch
      * was applied or rejected, a run of a scan's new items once none of them
      * waits for review any more, and a run of the export that a newer one
-     * replaced.
+     * replaced. A failed run shows only while it is its supplier's newest run
+     * and the admin has not dismissed it, so repeated failures do not pile up.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -64,14 +65,23 @@ class CatalogEnrichmentController extends Controller
             ->groupBy('supplier_id')
             ->map(fn (Collection $items): Collection => $items->pluck('supplier_item_key')->flip());
 
-        return CatalogEnrichment::query()
-            ->with(['supplier:id,name', 'requester:id,name'])
-            ->whereNot(fn (Builder $query) => $query
-                ->where('status', CatalogEnrichmentStatus::Ready)
-                ->whereHas('importBatch', fn (Builder $batch) => $batch->where('status', '!=', ImportBatchStatus::Pending)))
+        $runs = CatalogEnrichment::query()
+            ->with(['supplier:id,name', 'requester:id,name', 'importBatch:id,status'])
+            ->whereNull('dismissed_at')
             ->latest('updated_at')
-            ->get()
-            ->reject(function (CatalogEnrichment $enrichment) use ($latestExportRunAt, $waitingKeys): bool {
+            ->latest('id')
+            ->get();
+        $newestRunIds = $runs->unique('supplier_id')->pluck('id', 'supplier_id');
+
+        return $runs
+            ->reject(fn (CatalogEnrichment $enrichment): bool => $enrichment->status === CatalogEnrichmentStatus::Ready
+                && $enrichment->import_batch_id !== null
+                && $enrichment->importBatch?->status !== ImportBatchStatus::Pending)
+            ->reject(function (CatalogEnrichment $enrichment) use ($latestExportRunAt, $waitingKeys, $newestRunIds): bool {
+                if ($enrichment->status === CatalogEnrichmentStatus::Failed) {
+                    return $newestRunIds[$enrichment->supplier_id] !== $enrichment->id;
+                }
+
                 if ($enrichment->status !== CatalogEnrichmentStatus::Ready || $enrichment->import_batch_id !== null) {
                     return false;
                 }
@@ -172,6 +182,19 @@ class CatalogEnrichmentController extends Controller
         return $built['batch_id'] === null
             ? redirect()->route('admin.imports.index')
             : redirect()->route('admin.imports.show', $built['batch_id']);
+    }
+
+    /**
+     * Clear a failed run from the Imports page. The row stays, because the
+     * enricher reads recent failures to skip and resume items.
+     */
+    public function dismiss(CatalogEnrichment $enrichment): RedirectResponse
+    {
+        abort_unless($enrichment->status === CatalogEnrichmentStatus::Failed, 409, 'Only a failed run can be dismissed.');
+
+        $enrichment->update(['dismissed_at' => now()]);
+
+        return redirect()->back();
     }
 
     /**
