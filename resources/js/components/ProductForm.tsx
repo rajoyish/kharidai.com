@@ -734,7 +734,7 @@ export function ProductForm({
                                             variant="secondary"
                                             size="sm"
                                             disabled={galleryImages.length >= 6}
-                                            className="w-full sm:w-auto"
+                                            className="w-fit"
                                         >
                                             <UploadCloud className="mr-2 size-4" />
                                             Upload Images

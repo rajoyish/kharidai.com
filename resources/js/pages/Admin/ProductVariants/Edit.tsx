@@ -375,7 +375,7 @@ export default function EditVariant({
                             <Button
                                 type="submit"
                                 disabled={processing}
-                                className="mt-2 w-full sm:w-auto"
+                                className="mt-2 w-fit"
                             >
                                 Update Variant
                             </Button>

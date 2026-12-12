@@ -223,7 +223,11 @@ export function CheckUploadCard({
                             }
                         />
                     </FormField>
-                    <Button type="submit" disabled={!canUpload}>
+                    <Button
+                        type="submit"
+                        className="w-fit"
+                        disabled={!canUpload}
+                    >
                         Upload
                     </Button>
                     <div className="flex items-start gap-2 sm:col-span-3">

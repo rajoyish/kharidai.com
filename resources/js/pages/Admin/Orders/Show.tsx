@@ -787,7 +787,7 @@ export default function AdminOrderShow({
                                         <div className="flex gap-2 border-t pt-2">
                                             <Button
                                                 variant="outline"
-                                                className="flex-1 border-success/40 text-success hover:bg-success/10"
+                                                className="border-success/40 text-success hover:bg-success/10"
                                                 onClick={() =>
                                                     handleReceiptAction(
                                                         'approved',
@@ -800,7 +800,7 @@ export default function AdminOrderShow({
                                             </Button>
                                             <Button
                                                 variant="outline"
-                                                className="flex-1 border-destructive/40 text-destructive hover:bg-destructive/10"
+                                                className="border-destructive/40 text-destructive hover:bg-destructive/10"
                                                 onClick={() =>
                                                     handleReceiptAction(
                                                         'rejected',

@@ -69,6 +69,7 @@ export function NewsletterRecipientExclusions({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="w-fit"
                 onClick={openDialog}
             >
                 <UserRoundMinus className="size-4" />

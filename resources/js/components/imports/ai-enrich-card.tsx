@@ -226,6 +226,7 @@ export function AiEnrichCard({
                         </FormField>
                         <Button
                             type="submit"
+                            className="w-fit"
                             disabled={form.processing || !form.data.supplier_id}
                         >
                             <Sparkles />
@@ -235,7 +236,7 @@ export function AiEnrichCard({
                 )}
 
                 {!status.blocked_reason && (
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
                         <Button
                             type="button"
                             variant="outline"
@@ -337,7 +338,7 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
                     )}
                 </div>
                 {(file || !isInFlight) && (
-                    <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+                    <div className="flex flex-col items-start gap-2 sm:shrink-0 sm:flex-row">
                         {file && (
                             <Button asChild variant="outline" size="sm">
                                 <a

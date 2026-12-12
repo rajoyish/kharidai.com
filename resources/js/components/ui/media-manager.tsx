@@ -189,7 +189,7 @@ export function MediaManager({
                 <Button
                     type="button"
                     variant="outline"
-                    className="w-full justify-start sm:w-fit"
+                    className="w-fit max-w-full justify-start"
                 >
                     <Images className="size-4" />
                     <span className="min-w-0 truncate">{label}</span>
@@ -233,7 +233,7 @@ export function MediaManager({
                             disabled={isUploading}
                             variant="secondary"
                             size="sm"
-                            className="w-full sm:w-auto"
+                            className="w-fit"
                         >
                             {isUploading ? (
                                 <Loader2 className="size-4 animate-spin" />

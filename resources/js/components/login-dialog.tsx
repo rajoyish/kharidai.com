@@ -102,7 +102,7 @@ export function LoginDialog({
                     type="button"
                     variant="outline"
                     size="lg"
-                    className="w-full"
+                    className="w-fit"
                     disabled={isRedirecting}
                     onClick={continueWithGoogle}
                 >
