@@ -12,6 +12,7 @@ import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { add as addToCart } from '@/actions/App/Http/Controllers/CartController';
+import { AdminEditLink } from '@/components/admin-edit-link';
 import { CategoryPill } from '@/components/category-pill';
 import { whatsappHref } from '@/components/floating-contact-actions';
 import { GlowCard } from '@/components/glow-card';
@@ -41,6 +42,11 @@ import { VariantOptionSelector } from '@/components/variant-option-selector';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
 import { formatNpr, formatNprAmount } from '@/lib/currency';
 import { login } from '@/routes';
+import { edit as editProduct } from '@/routes/admin/products';
+import {
+    edit as editVariant,
+    index as variantIndex,
+} from '@/routes/admin/products/variants';
 import { show as showCategory } from '@/routes/categories';
 import type { PageProps } from '@/types';
 
@@ -92,6 +98,7 @@ type ProductGallery = {
 type Product = {
     id: number;
     title: string;
+    slug: string;
     description: string | null;
     /**
      * Members-only content. Absent for guests — the server strips it from the
@@ -407,6 +414,16 @@ export default function Show({
         <>
             <SeoHead />
             <main className="container mx-auto flex-1 px-4 py-8">
+                <div className="flex flex-wrap gap-2 empty:hidden">
+                    <AdminEditLink
+                        href={editProduct.url(product)}
+                        label="Edit product"
+                    />
+                    <AdminEditLink
+                        href={variantIndex.url(product)}
+                        label="Manage variants"
+                    />
+                </div>
                 <div className="my-8 grid grid-cols-1 gap-8 md:grid-cols-2 lg:my-12 lg:gap-20">
                     <div className="order-1 flex flex-col gap-8 md:order-2">
                         {/* Mobile Title & Price (Hidden on Desktop) */}
@@ -565,24 +582,36 @@ export default function Show({
                                                     </span>
                                                 )}
                                             </Label>
-                                            {canReadVariantDetails(variant) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="link"
-                                                    className="-mt-2 min-h-11 w-fit px-4 text-primary-text"
-                                                    aria-haspopup="dialog"
-                                                    aria-label={`View terms for ${variant.name}`}
-                                                    onClick={(event) =>
-                                                        openMembersDialog(
-                                                            event.currentTarget,
-                                                            variant,
-                                                        )
-                                                    }
-                                                >
-                                                    <KeyRound aria-hidden />
-                                                    View terms
-                                                </Button>
-                                            )}
+                                            <div className="-mt-2 flex flex-wrap items-center gap-2 pr-4 empty:hidden">
+                                                {canReadVariantDetails(
+                                                    variant,
+                                                ) && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="link"
+                                                        className="min-h-11 w-fit px-4 text-primary-text"
+                                                        aria-haspopup="dialog"
+                                                        aria-label={`View terms for ${variant.name}`}
+                                                        onClick={(event) =>
+                                                            openMembersDialog(
+                                                                event.currentTarget,
+                                                                variant,
+                                                            )
+                                                        }
+                                                    >
+                                                        <KeyRound aria-hidden />
+                                                        View terms
+                                                    </Button>
+                                                )}
+                                                <AdminEditLink
+                                                    href={editVariant.url({
+                                                        product,
+                                                        variant,
+                                                    })}
+                                                    ariaLabel={`Edit variant ${variant.name}`}
+                                                    className="mb-3 ml-auto"
+                                                />
+                                            </div>
                                         </div>
                                     ))}
                                 </RadioGroup>

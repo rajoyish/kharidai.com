@@ -74,7 +74,11 @@ it('confirms a saved variant with a toast', function () {
         ->patch(route('admin.products.variants.update', [$variant->product, $variant]), ['name' => $variant->name, 'price_npr' => 100])
         ->assertInertia(fn (Assert $page) => $page
             ->component('Admin/ProductVariants/Index')
-            ->hasFlash('toast', ['type' => 'success', 'message' => 'Variant updated successfully.']),
+            ->hasFlash('toast', [
+                'type' => 'success',
+                'message' => 'Variant updated successfully.',
+                'action' => ['label' => 'View on storefront', 'url' => route('products.show', $variant->product)],
+            ]),
         );
 });
 

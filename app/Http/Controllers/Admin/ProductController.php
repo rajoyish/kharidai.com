@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\AdvanceType;
 use App\Enums\PricingStrategy;
 use App\Enums\ProductType;
+use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Concerns\StoresSeoFriendlyImages;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
@@ -25,6 +26,7 @@ use Inertia\Response;
 
 class ProductController extends Controller
 {
+    use FlashesToasts;
     use StoresSeoFriendlyImages;
 
     /**
@@ -114,11 +116,13 @@ class ProductController extends Controller
 
             $galleryPaths = $this->storeNewGalleryFiles($request, $uploadedFiles, $validated['title']);
 
-            DB::transaction(function () use ($validated, $request, $galleryPaths) {
+            $product = DB::transaction(function () use ($validated, $request, $galleryPaths): Product {
                 $product = Product::create($validated);
                 $product->categories()->sync($request->input('category_ids', []));
                 $this->syncGalleries($request, $product, $galleryPaths);
                 $this->syncServiceDetail($request, $product);
+
+                return $product;
             });
         } catch (\Throwable $e) {
             if (! empty($uploadedFiles)) {
@@ -127,7 +131,9 @@ class ProductController extends Controller
             throw $e;
         }
 
-        return redirect()->route('admin.products.index')->with('success', 'Product created successfully.');
+        $this->toast('success', 'Product created successfully.', action: $this->storefrontAction($product));
+
+        return redirect()->route('admin.products.index');
     }
 
     public function edit(Product $product): Response
@@ -192,7 +198,9 @@ class ProductController extends Controller
             throw $e;
         }
 
-        return redirect()->route('admin.products.index')->with('success', 'Product updated successfully.');
+        $this->toast('success', 'Product updated successfully.', action: $this->storefrontAction($product));
+
+        return redirect()->route('admin.products.index');
     }
 
     public function destroy(Product $product): RedirectResponse
