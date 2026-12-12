@@ -198,6 +198,32 @@ class CatalogEnrichmentController extends Controller
     }
 
     /**
+     * Delete a finished run and its file from the Imports page. A review
+     * batch the run made is its own record and stays in step 4. Deleting the
+     * newest run of an export also deletes the older ones it replaced, which
+     * the page only hid, so they do not reappear in its place. A failed run is
+     * dismissed instead: the enricher reads recent failures to resume items.
+     */
+    public function destroy(CatalogEnrichment $enrichment): RedirectResponse
+    {
+        abort_unless($enrichment->status === CatalogEnrichmentStatus::Ready, 409, 'Only a finished run can be deleted.');
+
+        if ($enrichment->isOfExport()) {
+            CatalogEnrichment::query()
+                ->where('supplier_id', $enrichment->supplier_id)
+                ->whereNull('items')
+                ->where('status', CatalogEnrichmentStatus::Ready)
+                ->where('finished_at', '<', $enrichment->finished_at)
+                ->delete();
+        }
+
+        $enrichment->delete();
+        $this->toast('success', "{$enrichment->supplier->name}'s AI enrichment run deleted. The catalog did not change.");
+
+        return redirect()->back();
+    }
+
+    /**
      * Ask the AI for proposals for every new item waiting in review, across
      * all suppliers: the batches scans filled before AI enrichment existed.
      */

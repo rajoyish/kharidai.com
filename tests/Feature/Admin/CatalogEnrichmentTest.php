@@ -509,6 +509,45 @@ it('refuses to dismiss a run that has not failed', function () {
     expect($run->fresh()->dismissed_at)->toBeNull();
 });
 
+it('deletes a finished run, keeps its review batch and lets no older file of the export take its place', function () {
+    $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
+    $file = ['schema_version' => 1, 'full_catalog' => true, 'categories' => [], 'items' => []];
+    $batch = ImportBatch::factory()->for($supplier)->create();
+    $replaced = CatalogEnrichment::factory()->for($supplier)->ready($file)->create(['finished_at' => now()->subHour()]);
+    $run = CatalogEnrichment::factory()->for($supplier)->ready($file)->create(['import_batch_id' => $batch->id]);
+    $otherSupplierRun = CatalogEnrichment::factory()->ready($file)->create(['finished_at' => now()->subHour()]);
+
+    $this->actingAs($this->admin)
+        ->delete(route('admin.imports.enrichments.destroy', $run))
+        ->assertRedirect()
+        ->assertSessionHas('inertia.flash_data.toast.type', 'success');
+
+    $this->assertModelMissing($run);
+    $this->assertModelMissing($replaced);
+    $this->assertModelExists($batch);
+    $this->assertModelExists($otherSupplierRun);
+});
+
+it('refuses to delete a run that is not finished', function (CatalogEnrichmentStatus $status) {
+    $run = CatalogEnrichment::factory()->create(['status' => $status]);
+
+    $this->actingAs($this->admin)
+        ->delete(route('admin.imports.enrichments.destroy', $run))
+        ->assertStatus(409);
+
+    $this->assertModelExists($run);
+})->with([CatalogEnrichmentStatus::Failed, CatalogEnrichmentStatus::Pending, CatalogEnrichmentStatus::Running]);
+
+it('lets only admins delete an enrichment run', function () {
+    $run = CatalogEnrichment::factory()->ready(['items' => []])->create();
+
+    $this->actingAs(User::factory()->create())
+        ->delete(route('admin.imports.enrichments.destroy', $run))
+        ->assertForbidden();
+
+    $this->assertModelExists($run);
+});
+
 it('leaves new items to the run of an export that is on its way', function () {
     $supplier = exportedSupplier([exportedItem('btn:1', 'NETFLIX 1M')]);
     waitingItem($supplier, 'btn:1', 'NETFLIX 1M');

@@ -5,17 +5,20 @@ import {
     Download,
     ListChecks,
     Sparkles,
+    Trash2,
     X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
     createBatch,
+    destroy as destroyEnrichment,
     dismiss as dismissEnrichment,
     download as downloadEnrichment,
     reviewWaiting,
     store as storeEnrichment,
 } from '@/actions/App/Http/Controllers/Admin/CatalogEnrichmentController';
 import { show as showImport } from '@/actions/App/Http/Controllers/Admin/ImportBatchController';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import type { CatalogExport } from '@/components/imports/catalog-export-card';
 import { CheckResult } from '@/components/imports/check-upload-card';
 import type { CheckReport } from '@/components/imports/check-upload-card';
@@ -282,6 +285,7 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
         .enrichment;
     const [isPlanOpen, setPlanOpen] = useState(false);
     const [isDismissing, setDismissing] = useState(false);
+    const [isConfirmingDelete, setConfirmingDelete] = useState(false);
     const isInFlight = entry.status === 'pending' || entry.status === 'running';
     const file = entry.file;
     const actionable =
@@ -332,7 +336,7 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
                         />
                     )}
                 </div>
-                {(file || entry.status === 'failed') && (
+                {(file || !isInFlight) && (
                     <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
                         {file && (
                             <Button asChild variant="outline" size="sm">
@@ -345,6 +349,18 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
                                         ? 'Download JSON'
                                         : 'Download last file'}
                                 </a>
+                            </Button>
+                        )}
+                        {entry.status === 'ready' && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Delete ${entry.supplier_name}'s AI enrichment run`}
+                                onClick={() => setConfirmingDelete(true)}
+                            >
+                                <Trash2 />
+                                Delete
                             </Button>
                         )}
                         {entry.status === 'failed' && (
@@ -458,6 +474,25 @@ function EnrichmentRow({ entry }: { entry: CatalogEnrichment }) {
                         <p className="text-sm text-destructive">{batchError}</p>
                     )}
                 </>
+            )}
+
+            {isConfirmingDelete && (
+                <ConfirmDialog
+                    title={`Delete ${entry.supplier_name}'s AI enrichment run?`}
+                    description={
+                        entry.import_batch_id !== null
+                            ? `The run and its enriched file are removed for good. Review batch #${entry.import_batch_id} stays in step 4, where you can still approve or reject it. The catalog does not change.`
+                            : 'The run and its enriched file are removed for good. Download the JSON first if you still need it. The catalog does not change.'
+                    }
+                    confirmLabel="Delete run"
+                    onOpenChange={(open) => !open && setConfirmingDelete(false)}
+                    onConfirm={() =>
+                        router.delete(destroyEnrichment.url(entry.id), {
+                            preserveScroll: true,
+                            onFinish: () => setConfirmingDelete(false),
+                        })
+                    }
+                />
             )}
         </li>
     );
