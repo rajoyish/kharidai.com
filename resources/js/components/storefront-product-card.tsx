@@ -1,11 +1,13 @@
 import { Link } from '@inertiajs/react';
 import { ArrowUpRight } from 'lucide-react';
 
+import { AdminEditLink } from '@/components/admin-edit-link';
 import { ImagePlaceholder } from '@/components/image-placeholder';
 import { TruncatedText } from '@/components/truncated-text';
 import { Badge } from '@/components/ui/badge';
 import { formatNpr } from '@/lib/currency';
 import { LINK_PREFETCH } from '@/lib/prefetch';
+import { edit as editProduct } from '@/routes/admin/products';
 import { show as showProduct } from '@/routes/products';
 import type { StorefrontProduct } from '@/types';
 
@@ -29,10 +31,35 @@ export function StorefrontProductCard({
     const startingPrice = formatStartingPrice(product);
 
     return (
+        // The hover lift lives on this wrapper so the card stays raised while
+        // the pointer is on the admin Edit button laid over it.
+        <div className="group relative transition-transform duration-300 ease-out hover:-translate-y-1">
+            <StorefrontProductCardLink
+                product={product}
+                startingPrice={startingPrice}
+            />
+            {/* A sibling of the card link, since links cannot nest. */}
+            <AdminEditLink
+                href={editProduct.url(product)}
+                ariaLabel={`Edit ${product.title}`}
+                className="absolute top-7 right-7 bg-background/90 shadow-sm backdrop-blur"
+            />
+        </div>
+    );
+}
+
+function StorefrontProductCardLink({
+    product,
+    startingPrice,
+}: {
+    product: StorefrontProduct;
+    startingPrice: string | null;
+}) {
+    return (
         <Link
             href={showProduct(product)}
             prefetch={LINK_PREFETCH}
-            className="group block rounded-2xl border border-border bg-card p-5 shadow-sm transition-[transform,box-shadow,border-color] duration-300 ease-out hover:-translate-y-1 hover:border-primary/40 hover:shadow-lg"
+            className="block rounded-2xl border border-border bg-card p-5 shadow-sm transition-[box-shadow,border-color] duration-300 ease-out group-hover:border-primary/40 group-hover:shadow-lg"
         >
             <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-muted">
                 {product.image ? (

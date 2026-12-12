@@ -561,7 +561,6 @@ export default function VariantPricing({
                                         />
                                         <Button
                                             type="button"
-                                            className="flex-1"
                                             onClick={buy}
                                             disabled={
                                                 !canBuy || buyForm.processing
@@ -724,6 +723,7 @@ export default function VariantPricing({
                                                 placeholder="Note (optional), e.g. Google One Pro new price"
                                             />
                                             <Button
+                                                className="w-fit"
                                                 onClick={apply}
                                                 disabled={
                                                     applyForm.processing ||

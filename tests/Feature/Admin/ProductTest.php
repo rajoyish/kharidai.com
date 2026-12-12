@@ -242,6 +242,27 @@ it('can update a product', function () {
     ]);
 });
 
+it('links the saved product on the storefront from its toast', function () {
+    $product = Product::factory()->create();
+    ProductVariant::factory()->for($product)->create();
+
+    $this->actingAs($this->admin)
+        ->patch(route('admin.products.update', $product), ['title' => 'Updated Product', 'in_stock' => true])
+        ->assertSessionHas('inertia.flash_data.toast', [
+            'type' => 'success',
+            'message' => 'Product updated successfully.',
+            'action' => ['label' => 'View on storefront', 'url' => route('products.show', $product->fresh())],
+        ]);
+});
+
+it('leaves the storefront link off the toast while the product is hidden', function () {
+    $product = Product::factory()->hidden()->create();
+
+    $this->actingAs($this->admin)
+        ->patch(route('admin.products.update', $product), ['title' => $product->title, 'is_visible' => false])
+        ->assertSessionHas('inertia.flash_data.toast', ['type' => 'success', 'message' => 'Product updated successfully.']);
+});
+
 it('preserves product image when updating without a new image', function () {
     Storage::fake('public');
 

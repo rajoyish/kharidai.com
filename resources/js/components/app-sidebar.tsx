@@ -377,13 +377,13 @@ export function AppSidebar() {
             <SidebarHeader>
                 <SidebarMenu>
                     <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
+                        <SidebarMenuButton size="lg" className="h-auto" asChild>
                             <Link href={home()} prefetch={LINK_PREFETCH}>
-                                <div className="flex items-center justify-center">
+                                <div className="flex w-full items-center justify-center">
                                     {isIconRail ? (
                                         <AppLogoIcon className="size-6 text-primary" />
                                     ) : (
-                                        <AppLogo className="ml-1 h-8 w-auto" />
+                                        <AppLogo className="h-auto w-full" />
                                     )}
                                 </div>
                             </Link>

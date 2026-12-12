@@ -496,7 +496,7 @@ export default function AssignService({
                                             }
                                         />
                                     </CardContent>
-                                    <CardFooter className="flex-col items-stretch gap-2">
+                                    <CardFooter className="flex-col items-start gap-2">
                                         <Separator className="mb-2" />
                                         <Button
                                             type="submit"

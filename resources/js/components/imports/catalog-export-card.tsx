@@ -166,6 +166,7 @@ export function CatalogExportCard({
                     </FormField>
                     <Button
                         type="submit"
+                        className="w-fit"
                         disabled={
                             form.processing ||
                             !form.data.supplier_id ||

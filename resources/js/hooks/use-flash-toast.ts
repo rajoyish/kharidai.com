@@ -13,10 +13,23 @@ export function useFlashToast(): void {
                 return;
             }
 
-            toast[data.type](
-                data.message,
-                data.persist ? { duration: Infinity, closeButton: true } : {},
-            );
+            const { action } = data;
+
+            toast[data.type](data.message, {
+                ...(data.persist
+                    ? { duration: Infinity, closeButton: true }
+                    : {}),
+                // A linked toast stays a little longer so there is time to click.
+                ...(action
+                    ? {
+                          duration: data.persist ? Infinity : 8000,
+                          action: {
+                              label: action.label,
+                              onClick: () => router.visit(action.url),
+                          },
+                      }
+                    : {}),
+            });
         });
     }, []);
 }

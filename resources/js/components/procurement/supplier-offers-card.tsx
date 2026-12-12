@@ -299,7 +299,11 @@ export function SupplierOffersCard({
                             className="my-2"
                         />
                     </FormField>
-                    <Button type="submit" disabled={addForm.processing}>
+                    <Button
+                        type="submit"
+                        className="w-fit"
+                        disabled={addForm.processing}
+                    >
                         Add offer
                     </Button>
                 </form>

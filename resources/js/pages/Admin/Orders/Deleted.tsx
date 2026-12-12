@@ -255,7 +255,6 @@ export default function DeletedOrders({
                                             <Button
                                                 variant="outline"
                                                 size="sm"
-                                                className="flex-1 md:flex-none"
                                                 disabled={
                                                     restoringId === order.id
                                                 }

@@ -6,6 +6,7 @@ use App\Enums\CostBasis;
 use App\Enums\PriceRounding;
 use App\Enums\PriceSnapshotSource;
 use App\Enums\ProductType;
+use App\Http\Controllers\Concerns\FlashesToasts;
 use App\Http\Controllers\Controller;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -25,6 +26,8 @@ use Inertia\Response;
 
 class ProductVariantController extends Controller
 {
+    use FlashesToasts;
+
     /** The Create form prices the new variant with the calculator. */
     public const PRICED_BY_CALCULATOR = 'calculator';
 
@@ -103,7 +106,9 @@ class ProductVariantController extends Controller
             $variant = $product->variants()->create($this->validatedData($request, $product));
             $this->priceHistory->recordManualChange($variant, $request->user());
 
-            return redirect()->route('admin.products.variants.index', $product)->with('success', 'Variant created successfully.');
+            $this->toast('success', 'Variant created successfully.', action: $this->storefrontAction($product));
+
+            return redirect()->route('admin.products.variants.index', $product);
         }
 
         $attributes = Arr::except($this->validatedData($request, $product, requiresPrice: false), ['price_npr', 'purchase_price_npr']);
@@ -113,7 +118,9 @@ class ProductVariantController extends Controller
             return redirect()->back()->withInput()->withErrors(['supplier_cost_credits' => 'Add a top-up first, or type your own credit price.']);
         }
 
-        return redirect()->route('admin.products.variants.index', $product)->with('success', 'Variant created successfully.');
+        $this->toast('success', 'Variant created successfully.', action: $this->storefrontAction($product));
+
+        return redirect()->route('admin.products.variants.index', $product);
     }
 
     public function edit(Product $product, ProductVariant $variant): Response
@@ -130,7 +137,9 @@ class ProductVariantController extends Controller
         $variant->update($this->validatedData($request, $product));
         $this->priceHistory->recordManualChange($variant, $request->user());
 
-        return redirect()->route('admin.products.variants.index', $product)->with('success', 'Variant updated successfully.');
+        $this->toast('success', 'Variant updated successfully.', action: $this->storefrontAction($product));
+
+        return redirect()->route('admin.products.variants.index', $product);
     }
 
     /**
