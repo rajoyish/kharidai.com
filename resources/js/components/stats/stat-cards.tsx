@@ -388,7 +388,9 @@ export function MiniStat({
     warn?: boolean;
 }) {
     return (
-        <div className="min-w-0 rounded-xl bg-muted/60 p-3">
+        // Placed 13px from the stat card's edge (see the -mx-2 -mb-2 row that
+        // holds them), so its corners follow the card's: radius minus 13px.
+        <div className="min-w-0 rounded-[calc(var(--radius-2xl)-13px)] bg-muted/60 p-3">
             <span className="grid size-7 place-items-center rounded-full border border-border bg-card">
                 <Icon className="size-3.5" aria-hidden />
             </span>

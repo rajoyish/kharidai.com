@@ -118,7 +118,7 @@ export function CatalogStatsOverview({ stats }: { stats: CatalogStats }) {
                     caption={`${formatCount(stats.listed)} of ${formatCount(stats.total)} live`}
                     ariaLabel={`${listedShare}% of products are listed: ${stats.listed} of ${stats.total}`}
                 />
-                <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="-mx-2 mt-auto -mb-2 grid grid-cols-2 gap-3 pt-4">
                     <MiniStat
                         icon={Layers}
                         label="Variants"

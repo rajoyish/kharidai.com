@@ -57,7 +57,9 @@ export default function Show({
                     Back to all categories
                 </Link>
 
-                <section className="mb-10 overflow-hidden rounded-3xl border border-border bg-card p-8 shadow-sm md:p-10">
+                {/* Nested corners: the count box sits 21px in (20px padding and
+                    a 1px border), so its radius is the card's minus 21px. */}
+                <section className="mb-10 overflow-hidden rounded-3xl border border-border bg-card p-5 shadow-sm">
                     <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
                         <div className="max-w-2xl">
                             <p className="text-sm font-semibold text-primary/80 uppercase">
@@ -77,7 +79,7 @@ export default function Show({
                             </p>
                         </div>
 
-                        <div className="grid gap-3 rounded-2xl border border-border bg-muted p-5 text-center text-sm text-muted-foreground">
+                        <div className="grid gap-3 rounded-[calc(var(--radius-3xl)-21px)] border border-border bg-muted p-5 text-center text-sm text-muted-foreground">
                             <span className="font-medium text-muted-foreground">
                                 Available now
                             </span>

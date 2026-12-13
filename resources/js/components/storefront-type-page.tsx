@@ -64,10 +64,12 @@ export function StorefrontTypePage({
             <SeoHead />
 
             <main className="container mx-auto max-w-7xl px-4 py-12 md:py-16">
-                <section className="mb-12 overflow-hidden rounded-3xl border border-border bg-card p-8 shadow-sm md:p-12">
+                {/* Nested corners: the icon and count sit 21px in (20px padding
+                    and a 1px border), so their radius is the card's minus 21px. */}
+                <section className="mb-12 overflow-hidden rounded-3xl border border-border bg-card p-5 shadow-sm">
                     <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
                         <div className="max-w-2xl">
-                            <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                            <span className="inline-flex h-14 w-14 items-center justify-center rounded-[calc(var(--radius-3xl)-21px)] bg-primary/10 text-primary">
                                 <Icon className="h-7 w-7" />
                             </span>
                             <h1 className="mt-6 text-4xl font-semibold tracking-tight text-foreground md:text-5xl">
@@ -78,7 +80,7 @@ export function StorefrontTypePage({
                             </p>
                         </div>
 
-                        <div className="grid gap-2 rounded-3xl border border-border bg-muted px-8 py-6 text-center">
+                        <div className="grid gap-2 rounded-[calc(var(--radius-3xl)-21px)] border border-border bg-muted px-8 py-6 text-center">
                             <span className="text-sm font-medium text-muted-foreground">
                                 Available now
                             </span>
@@ -98,7 +100,7 @@ export function StorefrontTypePage({
                     only={SEARCH_ONLY}
                     currentSearch={activeSearch}
                     placeholder={`Search ${label.toLowerCase()}...`}
-                    className="mb-12 flex flex-col items-center gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm sm:flex-row"
+                    className="mb-12"
                 />
 
                 <StorefrontCatalog

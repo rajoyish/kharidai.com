@@ -229,7 +229,7 @@ export default function Welcome({
                         href={home().url}
                         only={SEARCH_ONLY}
                         currentSearch={filters.search ?? ''}
-                        className="mb-16 flex flex-col items-center gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm sm:flex-row"
+                        className="mb-16"
                     />
 
                     {hasResults ? (
