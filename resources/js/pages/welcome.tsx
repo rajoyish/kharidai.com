@@ -1,13 +1,14 @@
+import { router } from '@inertiajs/react';
 import { Briefcase, CloudDownload, Search, Star, Truck } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
+import { HeroSearch } from '@/components/hero-search';
 import { MaskedLinesHeading } from '@/components/masked-lines-heading';
 import { PinnedPanels } from '@/components/pinned-panels';
 import { ProductMarquee } from '@/components/product-marquee';
 import { SeoHead } from '@/components/seo-head';
 import { StorefrontHomeSection } from '@/components/storefront-home-section';
 import { StorefrontSearch } from '@/components/storefront-search';
-import { Button } from '@/components/ui/button';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
 import { collectAllProducts, dedupeProducts } from '@/lib/storefront-products';
 import { home } from '@/routes';
@@ -76,6 +77,16 @@ export default function Welcome({
         shopRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
+    const searchFromHero = (term: string) => {
+        router.get(home().url, term === '' ? {} : { search: term }, {
+            only: SEARCH_ONLY,
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            onSuccess: scrollToShop,
+        });
+    };
+
     return (
         <>
             <SeoHead />
@@ -101,14 +112,11 @@ export default function Welcome({
                                 seamless local shopping tailored for your needs.
                             </p>
 
-                            <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-                                <Button
-                                    onClick={scrollToShop}
-                                    className="h-auto rounded-full px-8 py-3.5 font-semibold shadow-md duration-200 hover:-translate-y-0.5 hover:shadow-lg"
-                                >
-                                    Start Here
-                                </Button>
-                            </div>
+                            <HeroSearch
+                                onSearch={searchFromHero}
+                                currentSearch={filters.search ?? ''}
+                                className="max-w-2xl"
+                            />
                         </div>
 
                         {marqueeProducts.length >= MIN_MARQUEE_PRODUCTS && (
@@ -231,6 +239,7 @@ export default function Welcome({
                                     key={section.type}
                                     section={section}
                                     href={SECTION_HREF[section.type]}
+                                    isSearching={Boolean(filters.search)}
                                 />
                             ))}
                         </div>

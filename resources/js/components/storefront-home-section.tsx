@@ -3,6 +3,7 @@ import type { InertiaLinkProps } from '@inertiajs/react';
 import { ArrowRight, Cpu, Package, Wrench } from 'lucide-react';
 import type { ComponentType } from 'react';
 
+import { StorefrontProductCard } from '@/components/storefront-product-card';
 import { buttonVariants } from '@/components/ui/button';
 import { LINK_PREFETCH } from '@/lib/prefetch';
 import {
@@ -37,21 +38,29 @@ function sectionItemCount(section: StorefrontSection): number {
 
 /**
  * One product-type block on the homepage: a labelled header linking to the
- * dedicated page, a card per type-scoped category, and any type-scoped products
- * without a category. Renders nothing when the type has no available items.
+ * dedicated page, then a card per type-scoped category. While a search is on,
+ * the matching products themselves are listed instead, so each result opens
+ * its own product page rather than the category it sits in. Renders nothing
+ * when the type has no available items.
  */
 export function StorefrontHomeSection({
     section,
     href,
+    isSearching = false,
 }: {
     section: StorefrontSection;
     href: InertiaLinkProps['href'];
+    isSearching?: boolean;
 }) {
     const itemCount = sectionItemCount(section);
 
     if (itemCount === 0) {
         return null;
     }
+
+    const matchingProducts = isSearching
+        ? collectAllProducts(section.categories, section.uncategorizedProducts)
+        : [];
 
     const populatedCategories = section.categories.filter(
         (category) => categoryItemCount(category) > 0,
@@ -94,7 +103,18 @@ export function StorefrontHomeSection({
                 </Link>
             </div>
 
-            {populatedCategories.length > 0 && (
+            {isSearching && (
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+                    {matchingProducts.map((product) => (
+                        <StorefrontProductCard
+                            key={product.id}
+                            product={product}
+                        />
+                    ))}
+                </div>
+            )}
+
+            {!isSearching && populatedCategories.length > 0 && (
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
                     {populatedCategories.map((category) => {
                         const count = categoryItemCount(category);

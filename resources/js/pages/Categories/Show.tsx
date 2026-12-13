@@ -6,6 +6,7 @@ import { CategoryPill } from '@/components/category-pill';
 import { MaskedLinesHeading } from '@/components/masked-lines-heading';
 import { SeoHead } from '@/components/seo-head';
 import { StorefrontProductCard } from '@/components/storefront-product-card';
+import { StorefrontSearch } from '@/components/storefront-search';
 import { StorefrontLayout } from '@/layouts/storefront-layout';
 import { home } from '@/routes';
 import { show as showCategory } from '@/routes/categories';
@@ -24,16 +25,24 @@ type PaginationData<T> = {
     to: number;
 };
 
+/** Every prop the server derives from the search term, for its partial reloads. */
+const SEARCH_ONLY = ['products', 'filters'];
+
 export default function Show({
     category,
     categories,
     products,
+    productCount,
+    filters,
 }: {
     category: StorefrontCategory;
     categories: StorefrontCategorySummary[];
     products: PaginationData<StorefrontProduct>;
+    /** In-stock products in the whole category, whatever the search. */
+    productCount: number;
+    filters: { search: string | null };
 }) {
-    const productCount = products.total;
+    const activeSearch = filters.search ?? '';
 
     return (
         <>
@@ -155,7 +164,17 @@ export default function Show({
                     </section>
                 )}
 
-                {productCount > 0 ? (
+                {productCount > 0 && (
+                    <StorefrontSearch
+                        href={showCategory(category).url}
+                        only={SEARCH_ONLY}
+                        currentSearch={activeSearch}
+                        placeholder={`Search ${category.name}...`}
+                        className="mb-10"
+                    />
+                )}
+
+                {products.total > 0 ? (
                     <>
                         <section className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
                             {products.data.map((product) => (
@@ -215,6 +234,24 @@ export default function Show({
                             </div>
                         </div>
                     </>
+                ) : activeSearch !== '' ? (
+                    <section className="rounded-3xl border border-dashed border-border-strong bg-card px-8 py-16 text-center shadow-sm">
+                        <h2 className="text-2xl font-semibold text-foreground">
+                            No products match &ldquo;{activeSearch}&rdquo;
+                        </h2>
+                        <p className="mx-auto mt-3 max-w-md text-muted-foreground">
+                            Try another word, or browse everything in{' '}
+                            {category.name}.
+                        </p>
+                        <Link
+                            href={showCategory(category)}
+                            only={SEARCH_ONLY}
+                            preserveScroll
+                            className="mt-6 inline-flex rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                        >
+                            Clear search
+                        </Link>
+                    </section>
                 ) : (
                     <section className="rounded-3xl border border-dashed border-border-strong bg-card px-8 py-16 text-center shadow-sm">
                         <h2 className="text-2xl font-semibold text-foreground">

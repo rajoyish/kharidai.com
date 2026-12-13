@@ -135,17 +135,23 @@ class StorefrontController extends Controller
     public function category(Category $category): Response
     {
         $defaultSeoImage = $this->defaultSeoImage();
+        $search = request()->string('search')->trim()->value() ?: null;
 
-        $products = $this->storefrontProductQuery($category->products(), $category->type)
+        $products = $this->storefrontProductQuery($category->products(), $category->type, $search)
             // BelongsToMany::paginate() adds `products.*` for its default columns,
             // which would undo the card select; an empty list keeps it as is.
             ->paginate(12, columns: [])
             ->withQueryString();
-        $productCount = $products->total();
+        // The header and description speak for the whole category, not the search.
+        $productCount = $search === null
+            ? $products->total()
+            : $this->storefrontProductQuery($category->products(), $category->type)->count();
 
         return Inertia::render('Categories/Show', [
             'category' => $category,
             'products' => $products,
+            'productCount' => $productCount,
+            'filters' => ['search' => $search],
             'categories' => $this->storefrontCategoryNavigation($category->type),
             'seo' => [
                 'name' => config('app.name'),

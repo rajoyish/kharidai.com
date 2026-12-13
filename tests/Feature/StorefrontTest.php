@@ -259,6 +259,24 @@ it('can view a category page with its in-stock products', function () {
     );
 });
 
+it('searches within a category page while its header keeps the whole category count', function () {
+    $category = Category::factory()->create(['type' => ProductType::Digital]);
+    $otherCategory = Category::factory()->create(['type' => ProductType::Digital]);
+    Product::factory()->hasAttached($category)->create(['title' => 'Example Writer Pro', 'in_stock' => true]);
+    Product::factory()->hasAttached($category)->create(['title' => 'Example Video Studio', 'in_stock' => true]);
+    Product::factory()->hasAttached($otherCategory)->create(['title' => 'Example Writer Lite', 'in_stock' => true]);
+
+    $this->get(route('categories.show', [$category, 'search' => 'writer']))
+        ->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.search', 'writer')
+            ->has('products.data', 1)
+            ->where('products.data.0.title', 'Example Writer Pro')
+            ->where('productCount', 2)
+            ->where('seo.description', "Browse 2 products in the {$category->name} category on Kharidai."),
+        );
+});
+
 it('renders the digital products page scoped to digital data only', function () {
     $digitalCategory = Category::factory()->create([
         'name' => 'Digital Downloads',
