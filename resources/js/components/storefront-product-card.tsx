@@ -61,7 +61,9 @@ function StorefrontProductCardLink({
             prefetch={LINK_PREFETCH}
             className="block rounded-2xl border border-border bg-card p-5 shadow-sm transition-[box-shadow,border-color] duration-300 ease-out group-hover:border-primary/40 group-hover:shadow-lg"
         >
-            <div className="mb-5 aspect-[4/3] overflow-hidden rounded-xl bg-muted">
+            {/* Nested corners: inset 13px (20px padding pulled in by 8px, plus
+                the 1px border), so the radius is the card's minus 13px. */}
+            <div className="-mx-2 -mt-2 mb-5 aspect-[4/3] overflow-hidden rounded-[calc(var(--radius-2xl)-13px)] bg-muted">
                 {product.image ? (
                     <img
                         src={`/storage/${product.image}`}

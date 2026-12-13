@@ -3,10 +3,17 @@ import { useId } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useDebouncedSearch } from '@/hooks/use-debounced-search';
+import { cn } from '@/lib/utils';
 
 /**
- * Debounced storefront search box. The request behaviour, including the `only`
- * contract, lives in {@link useDebouncedSearch}.
+ * Debounced storefront search box: a pill-shaped input on a pill-shaped card.
+ * The request behaviour, including the `only` contract, lives in
+ * {@link useDebouncedSearch}.
+ *
+ * Both are fully rounded, so the corners nest perfectly: a pill's radius is
+ * half its height, and the input is the card's height less twice the gap
+ * (padding plus border), so its radius is exactly the card's minus that gap.
+ * `className` places the card; its shape belongs here.
  */
 export function StorefrontSearch({
     href,
@@ -31,7 +38,12 @@ export function StorefrontSearch({
     });
 
     return (
-        <div className={className}>
+        <div
+            className={cn(
+                'rounded-full border border-border bg-card p-2 shadow-sm',
+                className,
+            )}
+        >
             <Label htmlFor={inputId} className="sr-only">
                 {label ?? placeholder}
             </Label>
@@ -42,7 +54,7 @@ export function StorefrontSearch({
                 placeholder={placeholder}
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                className="h-12 w-full rounded-xl border-input bg-card text-base focus-visible:ring-ring sm:flex-1"
+                className="h-12 w-full rounded-full border-input bg-card px-5 text-base focus-visible:ring-ring"
             />
         </div>
     );
