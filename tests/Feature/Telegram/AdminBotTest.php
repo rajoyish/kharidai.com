@@ -272,6 +272,121 @@ it('does not record the wallet of a supplier that is not verified', function () 
         ->and(sentTexts()[0])->toContain('is not a verified supplier');
 });
 
+const RECEIPT = "✅ Purchase Successful!\n\n🧾 Order Summary:\n🛍️ Product: Example Plan 30D\n📦 Quantity: 1\n💰 Total Paid: 1.2 USDT\n\n🔑 Your items:\n1. secret-key\n\n💰 Remaining Balance: 0.19 USDT";
+
+function forwardReceipt(string $text = RECEIPT, int $sentAt = 1_765_000_000): void
+{
+    test()->postJson(route('telegram.webhook', 'path-token'), botMessage([
+        'text' => $text,
+        'forward_origin' => ['type' => 'user', 'date' => $sentAt, 'sender_user' => ['id' => 42, 'is_bot' => true, 'username' => 'example_shop_bot']],
+    ]), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret']);
+}
+
+it('records a forwarded purchase receipt in the ledger and then syncs the wallet', function () {
+    [$supplier, $topUp] = walletSupplier();
+    $variant = ProductVariant::factory()->create();
+    SupplierOffer::factory()->for($supplier)->create(['product_variant_id' => $variant->id, 'supplier_item_name' => 'example plan 30d']);
+
+    forwardReceipt();
+
+    $purchase = $supplier->purchases()->sole();
+    expect($purchase->description)->toBe('Example Plan 30D')
+        ->and($purchase->quantity)->toBe(1)
+        ->and($purchase->credits_spent)->toBe('1.20000000')
+        ->and($purchase->product_variant_id)->toBe($variant->id)
+        ->and($purchase->user_id)->toBe($this->admin->id)
+        ->and($purchase->purchased_at->timestamp)->toBe(1_765_000_000)
+        ->and($purchase->notes)->not->toContain('secret-key')
+        ->and($topUp->refresh()->credits_remaining)->toBe('0.19000000')
+        ->and(sentTexts()[0])->toContain('recorded 1 × Example Plan 30D for 1.2 credits')
+        ->and(sentTexts()[0])->toContain('wallet synced: the bot shows 0.19 credits, the same as the ledger.');
+});
+
+it('records a forwarded receipt only once', function () {
+    [$supplier] = walletSupplier();
+
+    forwardReceipt();
+    forwardReceipt();
+
+    expect($supplier->purchases()->count())->toBe(1)
+        ->and(sentTexts()[1])->toContain('already in the ledger');
+});
+
+it('keeps the exact total when a receipt does not split evenly across its quantity', function () {
+    [$supplier] = walletSupplier();
+
+    forwardReceipt("Product: Example Plan\nQuantity: 3\nTotal Paid: 1 USDT");
+
+    $purchase = $supplier->purchases()->sole();
+    expect($purchase->credits_spent)->toBe('1.00000000')
+        ->and($purchase->quantity)->toBe(1)
+        ->and($purchase->description)->toBe('3 × Example Plan');
+});
+
+it('does not record a receipt the ledger has too few credits for', function () {
+    [$supplier] = walletSupplier();
+
+    forwardReceipt("Product: Example Plan\nQuantity: 1\nTotal Paid: 5 USDT");
+
+    expect($supplier->purchases()->count())->toBe(0)
+        ->and(sentTexts()[0])->toContain('was not recorded. Not enough credits.');
+});
+
+it('does not record a receipt from a supplier that is not verified', function () {
+    [$supplier] = walletSupplier(isVerified: false);
+
+    forwardReceipt();
+
+    expect($supplier->purchases()->count())->toBe(0)
+        ->and(sentTexts()[0])->toContain('so the purchase was not recorded');
+});
+
+it('reads a receipt with the recipe\'s own purchase pattern', function () {
+    [$supplier] = walletSupplier();
+    $supplier->forceFill(['scan_recipe' => [...$supplier->scan_recipe, 'purchase' => ['pattern' => 'Bought (?<quantity>\d+) x (?<product>.+?) for (?<total>[\d.]+)']]])->save();
+
+    forwardReceipt('Bought 2 x Example Plan for 0.6');
+
+    $purchase = $supplier->purchases()->sole();
+    expect($purchase->quantity)->toBe(2)
+        ->and($purchase->unit_cost_credits)->toBe('0.30000000');
+});
+
+it('records each new order from a forwarded order list once, by its order number', function () {
+    [$supplier, $topUp] = walletSupplier();
+
+    forwardReceipt("📦 My Orders · Latest 1\n\nEX-ABCD1234 — 100\$ API Plan 30days ×1 — 1.02$\nStatus: Delivered", sentAt: 1_765_000_000);
+    forwardReceipt("📦 My Orders · Latest 2\n\nEX-WXYZ9876 — Example Plan ×2 — 0.30$\nStatus: Delivered\n\nEX-ABCD1234 — 100\$ API Plan 30days ×1 — 1.02$\nStatus: Delivered", sentAt: 1_765_000_500);
+
+    $purchases = $supplier->purchases()->orderBy('id')->get();
+    expect($purchases->pluck('reference')->all())->toBe(['EX-ABCD1234', 'EX-WXYZ9876'])
+        ->and($purchases[0]->description)->toBe('100$ API Plan 30days')
+        ->and($purchases[0]->credits_spent)->toBe('1.02000000')
+        ->and($purchases[1]->quantity)->toBe(2)
+        ->and($purchases[1]->unit_cost_credits)->toBe('0.15000000')
+        ->and($topUp->refresh()->credits_remaining)->toBe('0.07000000')
+        ->and(sentTexts()[1])->toContain('1 purchase(s) already in the ledger were skipped');
+});
+
+it('leaves refunded and cancelled orders out of the ledger', function () {
+    [$supplier] = walletSupplier();
+
+    forwardReceipt("EX-AAAA1111 — Example Plan ×1 — 0.50$\nStatus: Refunded\n\nEX-BBBB2222 — Example Plan ×1 — 0.40$\nStatus: Cancelled\n\nEX-CCCC3333 — Example Plan ×1 — 0.30$\nStatus: Delivered");
+
+    expect($supplier->purchases()->pluck('reference')->all())->toBe(['EX-CCCC3333']);
+});
+
+it('undoes a purchase recorded from a receipt', function () {
+    [$supplier, $topUp] = walletSupplier();
+    forwardReceipt();
+    $callback = app(CallbackStore::class)->button('Undo', 'purchase.undo', ['id' => $supplier->purchases()->sole()->id])['callback_data'];
+
+    $this->postJson(route('telegram.webhook', 'path-token'), botButton($callback), ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret']);
+
+    expect($supplier->purchases()->count())->toBe(0)
+        ->and($topUp->refresh()->credits_remaining)->toBe('1.39000000');
+});
+
 it('refuses a forwarded message from a bot that is not a supplier', function () {
     $this->postJson(route('telegram.webhook', 'path-token'), botMessage([
         'text' => 'Netflix - 3',

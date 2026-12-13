@@ -5,12 +5,17 @@ namespace App\Services\Telegram\AdminBot;
 use App\Casts\WalletCredits;
 use App\Enums\ImportBatchSource;
 use App\Models\Supplier;
+use App\Models\SupplierOffer;
 use App\Models\User;
+use App\Models\WalletPurchase;
 use App\Services\Procurement\BotWalletCheck;
+use App\Services\Procurement\WalletLedger;
 use App\Services\Telegram\Scanner\ApplyScanObservations;
 use App\Services\Telegram\Scanner\RecipeParser;
 use App\Services\Telegram\Scanner\ScanSupplier;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The supplier scanner in the admin bot: its health, "scan now", and reading
@@ -24,6 +29,7 @@ class ScannerBotActions
         private readonly RecipeParser $parser,
         private readonly ApplyScanObservations $observations,
         private readonly BotWalletCheck $walletCheck,
+        private readonly WalletLedger $ledger,
     ) {}
 
     public function status(): BotReply
@@ -88,12 +94,13 @@ class ScannerBotActions
     }
 
     /**
-     * Read prices and stock, and the wallet balance, from a message forwarded
-     * from a supplier's bot.
+     * Read prices and stock, a purchase receipt, and the wallet balance, from
+     * a message forwarded from a supplier's bot.
      *
      * Only what the message shows is recorded: a forwarded message is never
-     * the whole catalog, so nothing is marked missing. A wallet balance is
-     * kept to check the ledger against, never to change it.
+     * the whole catalog, so nothing is marked missing. A receipt is added to
+     * the ledger as a purchase, once however often it is forwarded; a wallet
+     * balance is kept to check the ledger against, never to change it.
      *
      * @param  array<string, mixed>  $message
      */
@@ -121,14 +128,21 @@ class ScannerBotActions
         $recipe = (array) $supplier->scan_recipe;
         $text = (string) ($message['text'] ?? $message['caption'] ?? '');
         $walletCredits = $this->parser->walletBalance($recipe, $text);
-        $items = $this->parser->parse($recipe, [['text' => $text, 'source_button' => null]]);
+        $purchases = $this->parser->purchases($recipe, $text);
+        $items = $purchases === [] ? $this->parser->parse($recipe, [['text' => $text, 'source_button' => null]]) : [];
 
-        if ($items === [] && $walletCredits === null) {
-            return BotReply::text('🤷 No prices or wallet balance found in that message with '.e($supplier->name).'\'s recipe.');
+        if ($items === [] && $walletCredits === null && $purchases === []) {
+            return BotReply::text('🤷 No prices, purchase or wallet balance found in that message with '.e($supplier->name).'\'s recipe.');
         }
 
         $lines = [];
         $keyboard = [];
+
+        if ($purchases !== []) {
+            [$purchaseLines, $undoButtons] = $this->recordPurchases($supplier, $purchases, $message, $admin);
+            $lines[] = implode("\n", $purchaseLines);
+            array_push($keyboard, ...Keyboard::grid($undoButtons));
+        }
 
         if ($walletCredits !== null) {
             $lines[] = $this->walletSummary($supplier, $walletCredits);
@@ -149,6 +163,123 @@ class ScannerBotActions
         }
 
         return new BotReply(implode("\n\n", $lines), $keyboard);
+    }
+
+    /**
+     * Take a purchase recorded from a forwarded receipt back out of the
+     * ledger, returning its credits to the top-ups they came from.
+     */
+    public function undoPurchase(int $id): BotReply
+    {
+        $purchase = WalletPurchase::query()->with('supplier')->find($id);
+
+        if ($purchase === null) {
+            return BotReply::text('🤷 That purchase is no longer in the ledger.');
+        }
+
+        $this->ledger->reversePurchase($purchase);
+        $balance = $this->credits($this->ledger->summary($purchase->supplier)['balance_units']);
+
+        return BotReply::text('↩️ Purchase removed from <b>'.e($purchase->supplier->name)."</b>'s ledger. The ledger now has {$balance} credits.");
+    }
+
+    /**
+     * Add the purchases a forwarded receipt or order list shows to the
+     * ledger. Each is identified by the bot's order number, or else by the
+     * message's own send time, so forwarding it again (or a longer order list
+     * later) records only what is new. A purchase is tied to a variant when
+     * its product is a linked offer.
+     *
+     * @param  non-empty-list<array{reference: string|null, product: string|null, quantity: int, total_credits: string}>  $purchases
+     * @param  array<string, mixed>  $message
+     * @return array{0: list<string>, 1: list<array<string, string>>}
+     */
+    private function recordPurchases(Supplier $supplier, array $purchases, array $message, User $admin): array
+    {
+        $name = '<b>'.e($supplier->name).'</b>';
+
+        if (! $supplier->is_verified) {
+            return [['🧾 '.$name.' is not a verified supplier, so the purchase was not recorded. Mark it verified on the supplier page to keep its ledger.'], []];
+        }
+
+        $sentAt = $message['forward_origin']['date'] ?? null;
+        $purchasedAt = is_int($sentAt) ? Carbon::createFromTimestamp($sentAt) : now();
+        $messageKey = 'Bot receipt '.(is_int($sentAt) ? $sentAt : substr(sha1((string) ($message['text'] ?? $message['caption'] ?? '')), 0, 16));
+
+        $lines = [];
+        $undoButtons = [];
+        $alreadyRecorded = 0;
+
+        foreach ($purchases as $index => $receipt) {
+            $reference = $receipt['reference'] ?? ($index === 0 ? $messageKey : $messageKey.'/'.($index + 1));
+            $product = $receipt['product'] ?? 'Bot purchase';
+
+            if ($supplier->purchases()->where('reference', $reference)->exists()) {
+                $alreadyRecorded++;
+
+                continue;
+            }
+
+            $totalUnits = WalletCredits::toUnits($receipt['total_credits']);
+            $quantity = $receipt['quantity'];
+            $splitsEvenly = $totalUnits % $quantity === 0;
+
+            try {
+                $purchase = $this->ledger->recordPurchase($supplier, [
+                    'product_variant_id' => $this->variantFor($supplier, $receipt['product']),
+                    'description' => mb_substr($splitsEvenly ? $product : "{$quantity} × {$product}", 0, 255),
+                    'reference' => $reference,
+                    'quantity' => $splitsEvenly ? $quantity : 1,
+                    'unit_cost_credits' => WalletCredits::toDecimal($splitsEvenly ? intdiv($totalUnits, $quantity) : $totalUnits),
+                    'purchased_at' => $purchasedAt,
+                    'notes' => 'Recorded from a message forwarded to the admin bot.',
+                ], $admin);
+            } catch (ValidationException $exception) {
+                $lines[] = '⚠️ '.$name.': the purchase of '.e($product).' was not recorded. '.e((string) collect($exception->errors())->flatten()->first()).' Add the missing top-up on the supplier page, then forward it again.';
+
+                continue;
+            }
+
+            $order = $receipt['reference'] !== null ? ' (order '.e($receipt['reference']).')' : '';
+            $lines[] = "🧾 {$name}: recorded {$quantity} × ".e($product).' for '.$this->credits($totalUnits).' credits'.$order.', NPR '.number_format($purchase->cost_npr, 2).'.';
+            $undoButtons[] = $this->callbacks->button(
+                count($purchases) > 1 ? '↩️ Undo '.Str::limit($receipt['reference'] ?? $product, 20) : '↩️ Undo purchase',
+                'purchase.undo',
+                ['id' => $purchase->id],
+                'Remove this purchase from the ledger?',
+            );
+        }
+
+        if ($alreadyRecorded > 0) {
+            $lines[] = $alreadyRecorded === count($purchases)
+                ? "🧾 {$name}: ".($alreadyRecorded === 1 ? 'this purchase is' : 'these purchases are').' already in the ledger, so nothing was added again.'
+                : "🧾 {$name}: {$alreadyRecorded} purchase(s) already in the ledger were skipped.";
+        }
+
+        return [$lines, $undoButtons];
+    }
+
+    /**
+     * The variant a receipt's product is linked to through the supplier's
+     * offers, or null when no single linked offer has that name.
+     */
+    private function variantFor(Supplier $supplier, ?string $product): ?int
+    {
+        if ($product === null) {
+            return null;
+        }
+
+        $normalize = fn (string $name): string => trim(preg_replace('/\s+/u', ' ', mb_strtolower($name)) ?? $name);
+
+        $variantIds = SupplierOffer::query()
+            ->whereBelongsTo($supplier)
+            ->whereNotNull('product_variant_id')
+            ->get(['supplier_item_name', 'product_variant_id'])
+            ->filter(fn (SupplierOffer $offer): bool => $normalize($offer->supplier_item_name) === $normalize($product))
+            ->pluck('product_variant_id')
+            ->unique();
+
+        return $variantIds->count() === 1 ? (int) $variantIds->first() : null;
     }
 
     /**
