@@ -51,13 +51,101 @@ use App\Services\CatalogImport\CreditTextSanitizer;
  * gives its own, with a `balance` group:
  *
  *     "wallet": { "pattern": "Credits left:\\s*(?<balance>[\\d.,]+)" }
+ *
+ * A bot's purchase receipt or order list, forwarded the same way, gives
+ * purchases for the ledger. Default patterns read receipts ("Total Paid: 1.2
+ * USDT", "Product: ...", "Quantity: 1") and order lines ("AB-12CD34 — Plan
+ * ×1 — 1.82$", then "Status: Delivered"). A recipe whose bot words them
+ * differently gives its own, matched once per purchase (`^` and `$` at each
+ * line), with a `total` group and optional `product`, `quantity`,
+ * `reference` (the bot's order number) and `status` groups:
+ *
+ *     "purchase": { "pattern": "Bought (?<quantity>\\d+) x (?<product>.+?) for (?<total>[\\d.,]+)" }
  */
 class RecipeParser
 {
     /** Reads "Available balance: 0.18$", "Current Balance: 0.00 USDT" and the like. */
     public const DEFAULT_WALLET_PATTERN = '\bbalance\b[^\d\n]{0,12}(?<balance>\d[\d,]*(?:\.\d+)?)';
 
+    /** Reads "Total Paid: 1.2 USDT", "Amount charged: 3$" and the like. */
+    public const DEFAULT_PURCHASE_TOTAL_PATTERN = '\b(?:total|amount)\s+(?:paid|charged)\b[^\d\n]{0,12}(?<total>\d[\d,]*(?:\.\d+)?)';
+
+    public const DEFAULT_PURCHASE_PRODUCT_PATTERN = '\bproduct\b[^\S\n]*:[^\S\n]*(?<product>[^\n]+)';
+
+    public const DEFAULT_PURCHASE_QUANTITY_PATTERN = '\b(?:quantity|qty)\b[^\d\n]{0,12}(?<quantity>\d+)';
+
+    /** Reads order lines such as "AB-12CD34 — Plan 30 days ×1 — 1.82$", with an optional "Status: ..." line under each. */
+    public const DEFAULT_ORDER_LINE_PATTERN = '^\W*(?<reference>[A-Z]{1,6}-[A-Z0-9]{4,})\s*[—–-]\s*(?<product>.+?)\s+[×x]\s*(?<quantity>\d+)\s*[—–-]\s*\D{0,3}(?<total>\d[\d,]*(?:\.\d+)?)[^\n]*(?:\R[^\S\n]*status\s*:\s*(?<status>[^\n]+))?';
+
+    /** Orders in one of these states never took the credits, or gave them back. */
+    private const UNPAID_ORDER_STATUS_PATTERN = '\b(?:refund\w*|cancel+ed|failed|rejected|expired|unpaid)\b';
+
     public function __construct(private readonly CreditTextSanitizer $sanitizer) {}
+
+    /**
+     * The purchases a message from the supplier's bot shows: one for a
+     * receipt, one per order for an order list, none for anything else.
+     * Totals are converted with `credits_per_unit`, exactly as prices are; a
+     * purchase without a quantity is for one item. An order whose status says
+     * it was refunded, cancelled or failed is left out. `reference` is the
+     * bot's own order number, when it shows one.
+     *
+     * @param  array<string, mixed>  $recipe
+     * @return list<array{reference: string|null, product: string|null, quantity: int, total_credits: string}>
+     */
+    public function purchases(array $recipe, string $text): array
+    {
+        if ($this->errors($recipe) !== []) {
+            return [];
+        }
+
+        if (filled($recipe['purchase']['pattern'] ?? null)) {
+            $matches = $this->allMatches((string) $recipe['purchase']['pattern'], $text);
+        } else {
+            $matches = $this->allMatches(self::DEFAULT_ORDER_LINE_PATTERN, $text);
+
+            if ($matches === [] && preg_match($this->compile(self::DEFAULT_PURCHASE_TOTAL_PATTERN, false), $text, $match) === 1) {
+                preg_match($this->compile(self::DEFAULT_PURCHASE_PRODUCT_PATTERN, false), $text, $productMatch);
+                preg_match($this->compile(self::DEFAULT_PURCHASE_QUANTITY_PATTERN, false), $text, $quantityMatch);
+                $matches = [$match + ['product' => $productMatch['product'] ?? '', 'quantity' => $quantityMatch['quantity'] ?? '']];
+            }
+        }
+
+        $unpaid = $this->compile(self::UNPAID_ORDER_STATUS_PATTERN, false);
+        $purchases = [];
+
+        foreach ($matches as $match) {
+            $total = $this->number((string) ($match['total'] ?? ''));
+
+            if ($total === null || $total <= 0 || preg_match($unpaid, (string) ($match['status'] ?? '')) === 1) {
+                continue;
+            }
+
+            $product = $this->sanitizer->clean(trim((string) ($match['product'] ?? '')));
+            $reference = trim((string) ($match['reference'] ?? ''));
+
+            $purchases[] = [
+                'reference' => $reference === '' ? null : mb_substr($reference, 0, 255),
+                'product' => $product === '' ? null : mb_substr($product, 0, 255),
+                'quantity' => max(1, (int) ($match['quantity'] ?? 0)),
+                'total_credits' => WalletCredits::toDecimal((int) round($total * (float) ($recipe['credits_per_unit'] ?? 1) * WalletCredits::SCALE)),
+            ];
+        }
+
+        return $purchases;
+    }
+
+    /**
+     * Every match of a pattern in the message; `^` and `$` match at each line.
+     *
+     * @return list<array<array-key, string>>
+     */
+    private function allMatches(string $pattern, string $text): array
+    {
+        preg_match_all($this->compile($pattern, false).'m', $text, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+
+        return array_map(fn (array $match): array => array_map(fn (?string $value): string => (string) $value, $match), $matches);
+    }
 
     /**
      * The wallet balance a message from the supplier's bot shows, in credits,
@@ -304,6 +392,16 @@ class RecipeParser
                 $errors[] = '"wallet.pattern" must be a valid regular expression.';
             } elseif (! str_contains($walletPattern, '(?<balance>')) {
                 $errors[] = '"wallet.pattern" needs a (?<balance>...) group.';
+            }
+        }
+
+        if (array_key_exists('purchase', $recipe)) {
+            $purchasePattern = is_array($recipe['purchase']) ? ($recipe['purchase']['pattern'] ?? null) : null;
+
+            if (! is_string($purchasePattern) || $purchasePattern === '' || @preg_match($this->compile($purchasePattern, false), '') === false) {
+                $errors[] = '"purchase.pattern" must be a valid regular expression.';
+            } elseif (! str_contains($purchasePattern, '(?<total>')) {
+                $errors[] = '"purchase.pattern" needs a (?<total>...) group.';
             }
         }
 

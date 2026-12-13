@@ -30,13 +30,17 @@ export function shopTimeFormatter(
         timeZone: SHOP_TIME_ZONE,
     });
 
+    // Node and the browser ship different ICU data, which disagree on the
+    // space before AM/PM (a narrow no-break space in one, a plain space in
+    // the other). Every space is written as a plain one so both render the
+    // very same text.
     return (value) =>
         formatter
             .formatToParts(new Date(value))
             .map((part) =>
                 part.type === 'dayPeriod'
                     ? part.value.toUpperCase()
-                    : part.value,
+                    : part.value.replace(/\s/gu, ' '),
             )
             .join('');
 }

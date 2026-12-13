@@ -29,6 +29,18 @@ export function useDebouncedSearch({
     params?: Record<string, string | number | undefined>;
 }): [string, (value: string) => void] {
     const [searchQuery, setSearchQuery] = useState(currentSearch);
+    const [syncedSearch, setSyncedSearch] = useState(currentSearch);
+
+    // A search started elsewhere on the page (the homepage hero) changes
+    // `currentSearch` under a box the user has not typed in since. Adopt it,
+    // or the effect below would read the stale box as newer and undo it.
+    if (currentSearch !== syncedSearch) {
+        setSyncedSearch(currentSearch);
+
+        if (searchQuery === syncedSearch) {
+            setSearchQuery(currentSearch);
+        }
+    }
 
     // Callers pass fresh `only` and `params` objects on every render, so the
     // debounce effect reads them through a ref and keys off their contents

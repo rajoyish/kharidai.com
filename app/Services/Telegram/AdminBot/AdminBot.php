@@ -300,6 +300,7 @@ class AdminBot
             'item.apply' => $this->imports->applyItem($id, $admin),
             'scanner.status' => $this->scanner->status(),
             'scanner.scan_now' => $this->scanner->scanNow($id),
+            'purchase.undo' => $this->scanner->undoPurchase($id),
             default => BotReply::text('🤷 Unknown action.'),
         };
     }
