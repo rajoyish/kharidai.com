@@ -334,10 +334,11 @@ export default function Show({
         product.type === 'service' ? variants.length > 1 : variants.length > 0;
     // Services hide their price by default; an admin opts a variant in via its
     // "Show pricing" toggle. Any variant still needs a real (non-zero) price.
-    const showPrice =
-        !!selectedVariant &&
-        selectedVariant.show_pricing !== false &&
-        Number(selectedVariant.price_npr) > 0;
+    const hasVisiblePrice = (variant: Variant | null) =>
+        !!variant &&
+        variant.show_pricing !== false &&
+        Number(variant.price_npr) > 0;
+    const showPrice = hasVisiblePrice(selectedVariant);
 
     // Guests never see digital variant details; instead they get a database-
     // computed "Starting at" price so they still know the entry point cost.
@@ -576,6 +577,14 @@ export default function Show({
                                                         />
                                                     </div>
                                                 </div>
+                                                {hasVisiblePrice(variant) && (
+                                                    <span className="mt-1 text-sm font-semibold text-primary-text tabular-nums">
+                                                        {formatNpr(
+                                                            variant.price_npr ??
+                                                                0,
+                                                        )}
+                                                    </span>
+                                                )}
                                                 {variant.details && (
                                                     <span className="mt-1 text-sm font-normal text-muted-foreground">
                                                         {variant.details}
