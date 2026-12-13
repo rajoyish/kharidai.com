@@ -36,7 +36,9 @@ class SecurityHeaders
         $response->headers->set('X-Frame-Options', 'DENY');
         $response->headers->set('Content-Security-Policy', "frame-ancestors 'none'");
         $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-        $response->headers->set('Permissions-Policy', 'camera=(), geolocation=(), microphone=()');
+        // The microphone is the site's own, for voice search in the storefront
+        // search bar; embedded frames from other origins still cannot use it.
+        $response->headers->set('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
 
         if (app()->isProduction() && $request->isSecure()) {
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

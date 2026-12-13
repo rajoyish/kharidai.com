@@ -17,7 +17,7 @@ it('sets baseline security headers on web responses', function () {
         ->assertHeader('X-Frame-Options', 'DENY')
         ->assertHeader('Content-Security-Policy', "frame-ancestors 'none'")
         ->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
-        ->assertHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=()')
+        ->assertHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)')
         ->assertHeaderMissing('Strict-Transport-Security')
         ->assertHeaderMissing('Clear-Site-Data');
 
